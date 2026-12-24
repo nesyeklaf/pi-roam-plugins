@@ -2,7 +2,7 @@
 
 TODO: Say what the reader can do with this plugin. Mention any effect on other people, files or permissions before the first instruction.
 
-![TODO: Name the control and show where to find it.](https://raw.githubusercontent.com/nesyeklaf/pi-roam-plugins/main/packages/__slug__/assets/screenshot.png)
+![TODO: Describe the action and its result.](https://raw.githubusercontent.com/nesyeklaf/pi-roam-plugins/main/packages/__slug__/assets/demo.gif)
 
 ## Usage
 

@@ -4,11 +4,11 @@ Use Pi Roam's composer to revise an earlier prompt. Your draft stays separate, a
 
 **When you send the edit, everyone in the session switches to the new branch.** Messages that followed the original prompt disappear from view. Pi keeps the original branch, but this plugin can't switch back to it. To keep both conversations in the sidebar, use [Fork from here](https://github.com/nesyeklaf/pi-roam-plugins/tree/main/packages/fork) instead.
 
-![A prompt open for editing in the native composer with Abort and Send controls](https://raw.githubusercontent.com/nesyeklaf/pi-roam-plugins/main/packages/edit-message/assets/screenshot.png)
+![Clicking the pencil, revising a prompt and choosing Abort to discard the edit](https://raw.githubusercontent.com/nesyeklaf/pi-roam-plugins/main/packages/edit-message/assets/demo.gif)
 
 ## Usage
 
-1. Wait for Pi to finish, then click the pencil on one of your prompts in the main conversation.
+1. Wait for Pi to finish, then click the pencil below the right edge of your prompt in the main conversation.
 2. Change the text. For example, add "Include a short example" to a request for release notes. Type `@` to see available mentions or start with `/` to choose a prompt template. Both menus show suggestions for this session.
 3. Choose **Abort** to discard your edits and return to your draft. To submit the revision, choose **Send** or use your usual send shortcut.
 

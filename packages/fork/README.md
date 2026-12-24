@@ -4,12 +4,12 @@ Choose one of your prompts or a finished reply. Pi copies the conversation throu
 
 **The sessions share a working folder.** If you edit a file in one session, the other sees the change.
 
-![Fork from here beside a message in the main conversation](https://raw.githubusercontent.com/nesyeklaf/pi-roam-plugins/main/packages/fork/assets/screenshot.png)
+![Clicking Fork below a prompt opens a private session without the later reply](https://raw.githubusercontent.com/nesyeklaf/pi-roam-plugins/main/packages/fork/assets/demo.gif)
 
 ## Usage
 
 1. In the main conversation, wait for Pi to finish and for the message queue to empty.
-2. Choose **Fork from here** (**Ab hier verzweigen** in German). Look for the split icon below your prompt or next to Copy and Quote on Pi's reply.
+2. Choose **Fork from here** (**Ab hier verzweigen** in German). The split icon sits below the right edge of your prompt. On Pi's replies, it sits next to Copy and Quote.
 3. Type your next message in the new session, **Fork of …**. Later messages stay in the original.
 
 For example, fork at Pi's reply to explore two designs for saved searches:

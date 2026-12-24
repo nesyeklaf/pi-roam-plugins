@@ -54,11 +54,17 @@ for (const { slug, dir, pkg, plugin } of workspaces) {
 	}
 	assert.doesNotMatch(doc, /\]\(\.\.\//, "A link escapes the standalone package");
 	assert.ok(doc.includes(host), `${dir}: document the supported version`);
-	if (pkg.files.includes("assets/screenshot.png")) {
-		assert.ok(doc.includes(`https://raw.githubusercontent.com/${repo}/main/${dir}/assets/screenshot.png`));
-		const image = readFileSync(`${dir}/assets/screenshot.png`);
-		assert.equal(image.subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
-		assert.ok(image.length < 2 * 1024 * 1024, `${dir}: compress the screenshot`);
-	} else assert.ok(!readdirSync(dir).some((f) => /^web\.tsx?$/.test(f)), `${dir}: missing UI screenshot`);
+	const demo = pkg.files.find((file) => file === "assets/demo.gif" || file === "assets/screenshot.png");
+	if (demo) {
+		const url = `https://raw.githubusercontent.com/${repo}/main/${dir}/${demo}`;
+		assert.ok(doc.includes(url) && catalog.includes(url), `${dir}: link the demo from both READMEs`);
+		const image = readFileSync(`${dir}/${demo}`);
+		if (demo.endsWith(".gif")) {
+			assert.equal(image.subarray(0, 6).toString(), "GIF89a");
+			const frame = Buffer.from([0x21, 0xf9, 0x04]);
+			assert.notEqual(image.indexOf(frame), image.lastIndexOf(frame), `${dir}: expected an animated GIF`);
+		} else assert.equal(image.subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
+		assert.ok(image.length < 2 * 1024 * 1024, `${dir}: compress the demo`);
+	} else assert.ok(!readdirSync(dir).some((f) => /^web\.tsx?$/.test(f)), `${dir}: missing UI demo`);
 	console.log(`${pkg.name}@${pkg.version}: metadata and docs OK`);
 }

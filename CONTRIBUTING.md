@@ -41,12 +41,12 @@ npm run new:plugin -- example-name
 npm install --ignore-scripts
 ```
 
-Replace the template placeholders. Check the package name, ID, required built-ins and license notices. Add a usage example and tests. List the plugin in the root catalog with both install commands and a screenshot for any user interface.
+Replace the template placeholders. Check the package name, ID, required built-ins and license notices. Add a usage example and tests. List the plugin in the root catalog with both install commands and a short demo GIF for any user interface.
 
 ## Prepare a pull request
 
 - Explain the user-visible change, the previous behavior and the test that distinguishes them. Note any changes to permissions or stored data.
-- Update the package README. Use absolute links to files on `main` so they work on npm. For a UI change, refresh `packages/<slug>/assets/screenshot.png` with synthetic content only. Exclude real prompts, paths, account details and session links.
+- Update the package README. Use absolute links to files on `main` so they work on npm. For a UI change, refresh `packages/<slug>/assets/demo.gif` with synthetic content only. Exclude real prompts, paths, account details and session links.
 - For a release-worthy change, run `npm run changeset` and select only the affected packages. Describe the change for users. Leave version numbers and generated changelog entries to the [release process](https://github.com/nesyeklaf/pi-roam-plugins/blob/main/docs/releasing.md).
 - Run all checks below. Report the operating system, browser and any skipped or failing tests. The package check should exercise the packed artifacts without sibling plugins.
 
@@ -59,6 +59,8 @@ npm run verify:packages
 
 Preserve copyright and license notices for adapted code. Contributions use the repository’s [MIT license](https://github.com/nesyeklaf/pi-roam-plugins/blob/main/LICENSE).
 
-## Refresh screenshots
+## Record the README demos
 
-Enable the two browser variables above and set `PI_ROAM_SCREENSHOTS=1` for one run of `npm test`. Inspect the crops in each `assets/` directory before committing. Leave the flag unset for normal tests and CI.
+Install FFmpeg and set the two browser variables above. Run `npm run demos` from the repository root. The script opens a disposable Pi in Chromium, uses a test model and an isolated clipboard, and records the three interactions in `scripts/demos.mjs`. It never runs during tests or CI.
+
+Inspect each GIF before committing. Keep it under 2 MiB. Check the first and last frames for clipped controls and every frame for personal information. Keep the old PNGs in the repository so the links in earlier npm releases still work. New packages include only the GIF.

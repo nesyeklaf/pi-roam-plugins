@@ -2,7 +2,7 @@
 
 Copy a link to another session from the Coding sidebar without leaving your current conversation. The link identifies the session but grants no access.
 
-![Copy session link in a session’s Coding sidebar menu](https://raw.githubusercontent.com/nesyeklaf/pi-roam-plugins/main/packages/session-link/assets/screenshot.png)
+![Right-clicking Saved searches and copying its link while Release notes stays open](https://raw.githubusercontent.com/nesyeklaf/pi-roam-plugins/main/packages/session-link/assets/demo.gif)
 
 ## Usage
 
