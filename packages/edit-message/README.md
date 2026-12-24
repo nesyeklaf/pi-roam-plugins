@@ -6,7 +6,13 @@ Revise your own prompt in Pi Roam’s native composer without losing your regula
 
 ## Install
 
-**Not yet published to npm.** Install as a Pi owner with Pi Roam running. Choose one source for `eysen.edit-message`; no other package from this repository is required. If you use `david.edit-message`, disable it first (see below).
+Install as a Pi owner with Pi Roam running. Choose one source for `eysen.edit-message`; no other package from this repository is required. If you use `david.edit-message`, disable it first (see below).
+
+**[npm](https://www.npmjs.com/package/@nesyeklaf/pi-roam-edit-message) (recommended):** No checkout required.
+
+```sh
+pi-roam plugin install npm:@nesyeklaf/pi-roam-edit-message
+```
 
 **Local checkout:** Run the install command from the repository root. Keep the checkout in place: Pi Roam loads the folder directly. For an existing installation under the old layout, use the [migration guide](https://github.com/nesyeklaf/pi-roam-plugins/blob/main/docs/migration.md) instead.
 
@@ -14,12 +20,6 @@ Revise your own prompt in Pi Roam’s native composer without losing your regula
 git clone https://github.com/nesyeklaf/pi-roam-plugins.git
 cd pi-roam-plugins
 pi-roam plugin install ./packages/edit-message
-```
-
-**npm (pending publication):** After the first release, no checkout is needed:
-
-```sh
-pi-roam plugin install npm:@nesyeklaf/pi-roam-edit-message
 ```
 
 ### Switching from david.edit-message
@@ -35,7 +35,7 @@ The two plugins have distinct IDs. Installing this version does not restore a pr
 ## Updates
 
 - **Local:** Run `git pull --ff-only` from the checkout root, then `pi-roam apply`. If dependencies changed, run `npm ci --ignore-scripts` before applying. Review other pending plugin changes first.
-- **npm:** After publication, run `pi-roam plugin update npm:@nesyeklaf/pi-roam-edit-message`. See the [changelog](https://github.com/nesyeklaf/pi-roam-plugins/blob/main/packages/edit-message/CHANGELOG.md).
+- **npm:** Run `pi-roam plugin update npm:@nesyeklaf/pi-roam-edit-message`. See the [changelog](https://github.com/nesyeklaf/pi-roam-plugins/blob/main/packages/edit-message/CHANGELOG.md).
 
 ## Compatibility
 
