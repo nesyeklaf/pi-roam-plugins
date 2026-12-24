@@ -1,18 +1,28 @@
 # __title__
 
-TODO: Explain the action and what changes when it runs.
+TODO: Say what the reader can do with this plugin. Mention any effect on other people, files or permissions before the first instruction.
 
-![__title__ in a synthetic session](https://raw.githubusercontent.com/nesyeklaf/pi-roam-plugins/main/packages/__slug__/assets/screenshot.png)
+![TODO: Name the control and show where to find it.](https://raw.githubusercontent.com/nesyeklaf/pi-roam-plugins/main/packages/__slug__/assets/screenshot.png)
+
+## Usage
+
+TODO: Walk through one real task. Name the control, give an example and describe what the reader should see afterward.
 
 ## Install
 
-From the repository root:
+Only Pi owners can install plugins. If Pi Roam isn't running, start it with `pi-roam start`.
+
+### Local checkout
+
+Run this command from the [repository root](https://github.com/nesyeklaf/pi-roam-plugins). Keep the checkout in place because Pi Roam loads the plugin directly from it.
 
 ```sh
 pi-roam plugin install ./packages/__slug__
 ```
 
-Not yet published to npm. After the first release:
+### npm
+
+This plugin isn't on npm yet. After the first release, you can use this command instead of installing from a checkout:
 
 ```sh
 pi-roam plugin install npm:@nesyeklaf/pi-roam-__slug__
@@ -20,31 +30,39 @@ pi-roam plugin install npm:@nesyeklaf/pi-roam-__slug__
 
 ## Updates
 
-For local sources, update the checkout and run `pi-roam apply`. For npm sources, use `pi-roam plugin update npm:@nesyeklaf/pi-roam-__slug__`.
+**Local checkout:** Run `git pull --ff-only` from the repository root. If dependencies changed, run `npm ci --ignore-scripts`. Check **Plugins** before you run `pi-roam apply`: it applies pending changes to all plugins.
+
+**npm:** Once the package is available, run `pi-roam plugin update npm:@nesyeklaf/pi-roam-__slug__`.
 
 ## Compatibility
 
-Requires Pi Roam __sdk__ or a compatible 1.x release.
+Requires Pi Roam __sdk__ or a later 1.x version.
 
-## Usage
-
-TODO: Give an example with expected results.
+TODO: List the versions you tested and any built-in plugins this plugin needs.
 
 ## Permissions and privacy
 
-TODO: Describe access checks and any data read, written or transmitted.
+TODO: Explain who can use the plugin, what data it reads or changes and who can see the result.
 
 ## Limits
 
-TODO: Explain failure cases and recovery.
+TODO: Describe a case the plugin can't handle. Explain how to recover and when it's safe to retry.
 
 ## Development
 
-From a [source checkout](https://github.com/nesyeklaf/pi-roam-plugins), run `npm ci --ignore-scripts` and `npm test --workspace @nesyeklaf/pi-roam-__slug__`.
+Run these commands from the [repository root](https://github.com/nesyeklaf/pi-roam-plugins):
+
+```sh
+npm ci --ignore-scripts
+npm run check --workspace @nesyeklaf/pi-roam-__slug__
+npm test --workspace @nesyeklaf/pi-roam-__slug__
+```
+
+TODO: Describe what the tests verify and how to enable browser tests if applicable.
 
 ## Credits
 
-TODO: Credit any adapted code and retain its notices.
+TODO: Name the authors and link to any code you adapted. Keep the original copyright notices.
 
 ## License
 
