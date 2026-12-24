@@ -1,6 +1,6 @@
 # Evidence
 
-What was run, and what it does not prove. Commands run in `packages/context` on Windows with Node 26.15.1.
+What was run, and what it does not prove. Commands run in `packages/pi-context` on Windows with Node 26.15.1.
 
 ## Builds
 
