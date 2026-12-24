@@ -34,6 +34,9 @@ jobs:
           node -e "require('node:fs').accessSync(process.env.CHROMIUM_BIN)"
           npm test | tee suite.log
           npm run test:integration | tee -a suite.log
+          npm run test:updater | tee -a suite.log
+          npm run test:page | tee -a suite.log
+          npm run test:original -w genui
           if grep -Ei 'skipped [1-9]|# SKIP' suite.log; then
             echo 'Unexpected skipped tests' >&2
             exit 1

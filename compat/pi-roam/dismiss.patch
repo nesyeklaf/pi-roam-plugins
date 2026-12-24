@@ -1,0 +1,1318 @@
+diff --git a/apps/roam/plugins/coding/inbox-data.ts b/apps/roam/plugins/coding/inbox-data.ts
+index c2f65d5..cd8ba83 100644
+--- a/apps/roam/plugins/coding/inbox-data.ts
++++ b/apps/roam/plugins/coding/inbox-data.ts
+@@ -11,7 +11,7 @@ import { PageConnection, useAction, useHeld, useRegistry } from "@earendil-works
+ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+ 
+ export type InboxData = ReturnType<typeof useInbox>;
+-export type InboxTab = "waiting" | "history";
++export type InboxTab = "waiting" | "history" | "dismissed";
+ 
+ const PAGE_SIZE = 25;
+ 
+@@ -70,11 +70,16 @@ export function useInbox(person: PersonId | undefined) {
+ 			const { held, connected } = generation.serverRevision;
+ 			if (held === undefined || !connected) return undefined;
+ 			const cursor = { limit, ...(after === undefined ? {} : { after }) };
+-			const reply = await overlap((ctx) =>
+-				tab === "history"
+-					? held.plain.page({ ...cursor, closed: true }, ctx)
+-					: held.plain.actionablePage(cursor, ctx),
+-			);
++			const reply = await overlap((ctx) => {
++				switch (tab) {
++					case "history":
++						return held.plain.page({ ...cursor, closed: true }, ctx);
++					case "dismissed":
++						return held.plain.dismissedPage(cursor, ctx);
++					case "waiting":
++						return held.plain.actionablePage(cursor, ctx);
++				}
++			});
+ 			return reply.kind === "done" ? reply.value : undefined;
+ 		},
+ 		[generation, overlap],
+@@ -119,7 +124,7 @@ type PageRead =
+ 	| { kind: "failed" }
+ 	| { kind: "ready"; page: InboxPage; more: "preview" | "idle" | "loading" | "failed" };
+ 
+-/** Keep loaded pages across tab switches and direct request links. Check for History with just one row. */
++/** Keep loaded pages across tab switches and direct request links. Check optional tabs with just one row. */
+ export function useInboxPage(load: InboxData["load"], tab: InboxTab, activeTab: InboxTab | undefined) {
+ 	const [shown, setShown] = useState<{ load: typeof load; value: PageRead }>();
+ 	const current = shown?.load === load ? shown.value : undefined;
+@@ -143,12 +148,12 @@ export function useInboxPage(load: InboxData["load"], tab: InboxTab, activeTab:
+ 	);
+ 	useEffect(() => {
+ 		const checkOnly = tab !== activeTab;
+-		if (activeTab === undefined || (checkOnly && tab !== "history")) return;
++		if (activeTab === undefined || (checkOnly && tab === "waiting")) return;
+ 		if (current && (checkOnly || current.kind !== "ready" || current.more !== "preview")) return;
+ 		let active = true;
+ 		queueMicrotask(() => {
+ 			if (!active) return;
+-			// Continue from the check's cursor when History opens instead of reading its first row again.
++			// Continue from the check's cursor when the tab opens instead of reading its first row again.
+ 			if (current) read(current.page, PAGE_SIZE - current.page.rows.length);
+ 			else read(undefined, checkOnly ? 1 : PAGE_SIZE);
+ 		});
+@@ -156,5 +161,11 @@ export function useInboxPage(load: InboxData["load"], tab: InboxTab, activeTab:
+ 			active = false;
+ 		};
+ 	}, [activeTab, tab, current, read]);
+-	return { current, read };
++	// Keep the tab in place during a refresh and leave failed reads accessible for retry.
++	const [visible, setVisible] = useState(false);
++	if (current && current.kind !== "loading") {
++		const show = current.kind === "failed" || current.page.rows.length > 0;
++		if (show !== visible) setVisible(show);
++	}
++	return { current, read, visible };
+ }
+diff --git a/apps/roam/plugins/coding/inbox-detail.tsx b/apps/roam/plugins/coding/inbox-detail.tsx
+index 410572c..2719496 100644
+--- a/apps/roam/plugins/coding/inbox-detail.tsx
++++ b/apps/roam/plugins/coding/inbox-detail.tsx
+@@ -13,15 +13,18 @@ import {
+ import { TranscriptEntryLink } from "@earendil-works/pi-roam/v1/web/transcript";
+ import { type ReactNode, useEffect, useRef } from "react";
+ import styles from "./inbox.module.css";
++import { DismissalButton, DismissalStatus, type Dismissals } from "./inbox-dismissals.tsx";
+ import { InboxEmpty, InboxError, InboxSource, RequestAge, requestEntry, useInboxSource } from "./inbox-parts.tsx";
+ import { messages } from "./messages.ts";
+ 
+ export function InboxDetail({
+ 	request,
+ 	state,
++	dismissals,
+ 	onBack,
+ }: {
+ 	readonly request: RequestId;
++	readonly dismissals: Dismissals;
+ 	readonly state: ReturnType<typeof useRequest>;
+ 	/** Direct links have no sheet to close. */
+ 	readonly onBack?: () => void;
+@@ -44,6 +47,7 @@ export function InboxDetail({
+ 					{t("inboxBack")}
+ 				</Button>
+ 			)}
++			<DismissalStatus actions={dismissals} />
+ 			{content}
+ 		</Stack>
+ 	);
+@@ -52,8 +56,9 @@ export function InboxDetail({
+ 	if (failed) return detail(<InboxError onRetry={retry}>{t("requestLoadFailed")}</InboxError>);
+ 	return detail(
+ 		<RequestSheet
+-			state={state}
++			state={view?.dismissed && !view.outcome ? { ...state, renderForm: () => null } : state}
+ 			requester={view && <Requester view={view} fresh={state.view !== undefined} icon={state.icon} />}
++			navigation={state.view && <DismissalButton row={state.view} actions={dismissals} />}
+ 		/>,
+ 	);
+ }
+diff --git a/apps/roam/plugins/coding/inbox-list.tsx b/apps/roam/plugins/coding/inbox-list.tsx
+index 497f7ed..d005102 100644
+--- a/apps/roam/plugins/coding/inbox-list.tsx
++++ b/apps/roam/plugins/coding/inbox-list.tsx
+@@ -1,4 +1,4 @@
+-// Both tabs keep the Inbox's newest-first order across pages.
++// All tabs keep the Inbox's newest-first order across pages.
+ 
+ import { Button, Chip, Stack, Text } from "@earendil-works/elanor-react";
+ import type { RequestId, RequestView } from "@earendil-works/pi-roam/v1";
+@@ -7,12 +7,14 @@ import { useId, useLayoutEffect, useRef } from "react";
+ import styles from "./inbox.module.css";
+ import { InboxActions } from "./inbox-actions.tsx";
+ import type { InboxData, useInboxPage } from "./inbox-data.ts";
++import { DismissalButton, type Dismissals } from "./inbox-dismissals.tsx";
+ import { InboxError, InboxSource, NoRequests, RequestAge, type RequestSource, useInboxSource } from "./inbox-parts.tsx";
+ import { messages } from "./messages.ts";
+ 
+ type RequestRows = {
+ 	readonly selected?: RequestId;
+ 	readonly declines?: InboxData["declines"];
++	readonly dismissals?: Dismissals;
+ 	readonly state: Pick<ReturnType<typeof useRequest>, "iconFor" | "renderDescription">;
+ 	readonly select: (request: RequestId) => void;
+ };
+@@ -23,6 +25,7 @@ export function InboxList({
+ 	showEmpty = true,
+ 	selected,
+ 	declines,
++	dismissals,
+ 	state,
+ 	select,
+ }: RequestRows & { readonly list: ReturnType<typeof useInboxPage>; readonly showEmpty?: boolean }) {
+@@ -32,14 +35,30 @@ export function InboxList({
+ 	if (current.kind === "failed") return <InboxError onRetry={() => read()}>{t("inboxLoadFailed")}</InboxError>;
+ 	const { page, more } = current;
+ 	if (page.rows.length === 0) return showEmpty ? <NoRequests /> : null;
++	// Freeze just the rows offered to the reader. A page still loading or a later arrival isn't part of this action.
++	const loaded =
++		declines &&
++		page.rows
++			.filter((row) => !declines.items.some((item) => item.request === row.request && item.phase !== "failed"))
++			.map((row) => row.request);
+ 	return (
+ 		<div className={styles.list} data-coding-inbox-list="">
++			{dismissals && loaded && loaded.length > 1 && (
++				<Button
++					hierarchy="tertiary"
++					disabled={dismissals.disabled}
++					onClick={() => dismissals.change("dismiss", loaded)}
++				>
++					{t("inboxDismissLoaded", loaded.length)}
++				</Button>
++			)}
+ 			<RowList>
+ 				{page.rows.map((row) => (
+ 					<RequestRow
+ 						key={row.request}
+ 						selected={selected}
+ 						declines={declines}
++						dismissals={dismissals}
+ 						row={row}
+ 						source={source(row)}
+ 						state={state}
+@@ -67,6 +86,7 @@ function RequestRow({
+ 	selected,
+ 	source,
+ 	declines,
++	dismissals,
+ 	state,
+ 	select,
+ }: RequestRows & { readonly row: RequestView; readonly source: RequestSource }) {
+@@ -125,6 +145,7 @@ function RequestRow({
+ 								line={source.title}
+ 								onDecline={canDecline ? () => declines.update(row.request, item, "undo") : undefined}
+ 							/>
++							{dismissals && <DismissalButton row={row} actions={dismissals} />}
+ 						</div>
+ 					</div>
+ 					<Button
+diff --git a/apps/roam/plugins/coding/inbox-view.tsx b/apps/roam/plugins/coding/inbox-view.tsx
+index 835925e..b27e678 100644
+--- a/apps/roam/plugins/coding/inbox-view.tsx
++++ b/apps/roam/plugins/coding/inbox-view.tsx
+@@ -9,13 +9,14 @@ import shell from "./coding.module.css";
+ import styles from "./inbox.module.css";
+ import { type InboxData, type InboxTab, useInboxPage } from "./inbox-data.ts";
+ import { InboxDetail } from "./inbox-detail.tsx";
++import { DismissalStatus, useDismissals } from "./inbox-dismissals.tsx";
+ import { InboxList } from "./inbox-list.tsx";
+ import { InboxEmpty, InboxError } from "./inbox-parts.tsx";
+ import { WaitingSheet } from "./inbox-waiting-sheet.tsx";
+ import { messages } from "./messages.ts";
+ import { SplitScreen } from "./split-screen.tsx";
+ 
+-/** Keep both lists and their cursors while a request is open. */
++/** Keep all lists and their cursors while a request is open. */
+ export function InboxView({
+ 	inbox,
+ 	request,
+@@ -35,23 +36,22 @@ export function InboxView({
+ 	const activeTab = request === undefined && inbox.hold.kind === "ready" && inbox.connected ? tab : undefined;
+ 	const waiting = useInboxPage(inbox.load, "waiting", activeTab);
+ 	const history = useInboxPage(inbox.load, "history", activeTab);
+-	const [showHistory, setShowHistory] = useState(false);
++	const dismissed = useInboxPage(inbox.load, "dismissed", activeTab);
++	const dismissals = useDismissals(inbox);
++	const browsing = sheet.isOpen("detail");
++	const otherRequest = browsing && tab !== "waiting" ? selected : undefined;
++	const state = useRequest(request ?? otherRequest, { onRefresh: () => inbox.refresh(inbox.serverRevision) });
+ 	useLayoutEffect(() => {
+-		// Keep the tabs in place during a refresh and leave failed reads accessible for retry.
+-		const result = history.current;
+-		if (!result || result.kind === "loading") return;
+-		const empty = result.kind === "ready" && result.page.rows.length === 0;
+-		setShowHistory(!empty);
+-		if (empty && tab === "history") {
++		if ((tab === "history" && !history.visible) || (tab === "dismissed" && !dismissed.visible)) {
+ 			opener.current = undefined;
+ 			sheet.close();
+ 			setTab("waiting");
+ 			page.current?.focus();
++		} else if (activeTab === "dismissed" && browsing && state.view && !state.view.dismissed) {
++			// A restore here or on another device took the selected request out of the list.
++			sheet.close();
+ 		}
+-	}, [tab, history.current, sheet.close]);
+-	const browsing = sheet.isOpen("detail");
+-	const historyRequest = browsing && tab === "history" ? selected : undefined;
+-	const state = useRequest(request ?? historyRequest, { onRefresh: () => inbox.refresh(inbox.serverRevision) });
++	}, [tab, history.visible, dismissed.visible, sheet.close, activeTab, browsing, state.view]);
+ 	useEffect(() => {
+ 		// Announce the page without taking focus away from the sidebar.
+ 		if (request === undefined && page.current) announce(title, page.current);
+@@ -75,7 +75,7 @@ export function InboxView({
+ 	};
+ 	let content: ReactNode;
+ 	if (request !== undefined) {
+-		content = <InboxDetail key={request} request={request} state={state} onBack={back} />;
++		content = <InboxDetail key={request} request={request} state={state} onBack={back} dismissals={dismissals} />;
+ 	} else if (inbox.hold.kind === "unavailable") {
+ 		content = <InboxEmpty icon={<InboxIcon />}>{t("inboxUnavailable")}</InboxEmpty>;
+ 	} else if (inbox.hold.kind === "loading" || !inbox.connected) {
+@@ -103,45 +103,64 @@ export function InboxView({
+ 					showEmpty={!browsing && count === 0}
+ 					selected={browsing ? selected : undefined}
+ 					declines={inbox.declines}
++					dismissals={dismissals}
+ 					state={state}
+ 					select={open}
+ 				/>
+ 			</>
+ 		);
+-		content = showHistory ? (
+-			<Tabs.Root
+-				value={tab}
+-				onValueChange={(value) => {
+-					opener.current = undefined;
+-					sheet.close();
+-					setTab(value === "history" ? "history" : "waiting");
+-				}}
+-			>
+-				<RowHeading>
+-					<Tabs.List aria-label={title} className={styles.tabs} render={<span />}>
+-						<Tabs.Tab value="waiting">{label}</Tabs.Tab>
+-						<Tabs.Tab value="history">{t("inboxHistory")}</Tabs.Tab>
+-						<Tabs.Indicator />
+-					</Tabs.List>
+-				</RowHeading>
+-				<Tabs.Panel value="waiting">{pending}</Tabs.Panel>
+-				<Tabs.Panel value="history">
+-					<InboxList list={history} selected={historyRequest} state={state} select={open} />
+-				</Tabs.Panel>
+-			</Tabs.Root>
+-		) : (
+-			<>
+-				{showHeading && <RowHeading>{label}</RowHeading>}
+-				{pending}
+-			</>
+-		);
++		content =
++			history.visible || dismissed.visible ? (
++				<Tabs.Root
++					value={tab}
++					onValueChange={(value) => {
++						opener.current = undefined;
++						sheet.close();
++						setTab(value === "history" || value === "dismissed" ? value : "waiting");
++					}}
++				>
++					<RowHeading>
++						<Tabs.List aria-label={title} className={styles.tabs} render={<span />}>
++							<Tabs.Tab value="waiting">{label}</Tabs.Tab>
++							{history.visible && <Tabs.Tab value="history">{t("inboxHistory")}</Tabs.Tab>}
++							{dismissed.visible && <Tabs.Tab value="dismissed">{t("inboxDismissed")}</Tabs.Tab>}
++							<Tabs.Indicator />
++						</Tabs.List>
++					</RowHeading>
++					<Tabs.Panel value="waiting">{pending}</Tabs.Panel>
++					<Tabs.Panel value="history">
++						<InboxList list={history} selected={otherRequest} state={state} select={open} />
++					</Tabs.Panel>
++					<Tabs.Panel value="dismissed">
++						<InboxList
++							list={dismissed}
++							selected={otherRequest}
++							state={state}
++							select={open}
++							dismissals={dismissals}
++						/>
++					</Tabs.Panel>
++				</Tabs.Root>
++			) : (
++				<>
++					{showHeading && <RowHeading>{label}</RowHeading>}
++					{pending}
++				</>
++			);
+ 	}
+ 	const detail =
+ 		!browsing || selected === undefined ? null : tab === "waiting" ? (
+-			<WaitingSheet request={selected} select={setSelected} inbox={inbox} list={waiting} onClose={sheet.close} />
++			<WaitingSheet
++				request={selected}
++				select={setSelected}
++				inbox={inbox}
++				dismissals={dismissals}
++				list={waiting}
++				onClose={sheet.close}
++			/>
+ 		) : (
+-			<RequestBrowser onClose={sheet.close} title={t("inboxHistory")}>
+-				<InboxDetail key={selected} request={selected} state={state} />
++			<RequestBrowser onClose={sheet.close} title={t(tab === "history" ? "inboxHistory" : "inboxDismissed")}>
++				<InboxDetail key={selected} request={selected} state={state} dismissals={dismissals} />
+ 			</RequestBrowser>
+ 		);
+ 	return (
+@@ -154,6 +173,7 @@ export function InboxView({
+ 				tabIndex={-1}
+ 			>
+ 				<TitledPage Icon={InboxIcon} title={title} subtitle={t("inboxSubtitle")}>
++					{request === undefined && !browsing && <DismissalStatus actions={dismissals} />}
+ 					{content}
+ 				</TitledPage>
+ 			</section>
+diff --git a/apps/roam/plugins/coding/inbox-waiting-sheet.tsx b/apps/roam/plugins/coding/inbox-waiting-sheet.tsx
+index eac18f4..cffbd72 100644
+--- a/apps/roam/plugins/coding/inbox-waiting-sheet.tsx
++++ b/apps/roam/plugins/coding/inbox-waiting-sheet.tsx
+@@ -8,6 +8,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
+ import styles from "./inbox.module.css";
+ import type { InboxData, useInboxPage } from "./inbox-data.ts";
+ import { InboxDetail } from "./inbox-detail.tsx";
++import type { Dismissals } from "./inbox-dismissals.tsx";
+ import { InboxError } from "./inbox-parts.tsx";
+ import { messages } from "./messages.ts";
+ 
+@@ -17,12 +18,14 @@ export function WaitingSheet({
+ 	request,
+ 	select,
+ 	inbox,
++	dismissals,
+ 	list,
+ 	onClose,
+ }: {
+ 	readonly request: RequestId;
+ 	readonly select: (id: RequestId) => void;
+ 	readonly inbox: InboxData;
++	readonly dismissals: Dismissals;
+ 	readonly list: List;
+ 	readonly onClose: () => void;
+ }) {
+@@ -64,7 +67,7 @@ export function WaitingSheet({
+ 	return (
+ 		<RequestBrowser title={t("inboxWaiting")} navigation={navigation} onClose={onClose}>
+ 			{retry && <InboxError onRetry={retry}>{t("inboxLoadFailed")}</InboxError>}
+-			<InboxDetail key={request} request={request} state={state} />
++			<InboxDetail key={request} request={request} state={state} dismissals={dismissals} />
+ 		</RequestBrowser>
+ 	);
+ }
+diff --git a/apps/roam/plugins/coding/inbox.module.css b/apps/roam/plugins/coding/inbox.module.css
+index d177b03..127fc83 100644
+--- a/apps/roam/plugins/coding/inbox.module.css
++++ b/apps/roam/plugins/coding/inbox.module.css
+@@ -192,12 +192,13 @@
+ 
+ @media (width < 48rem), (pointer: coarse) {
+ 	.open,
++	.dismiss,
+ 	.undo {
+ 		min-block-size: var(--semantic-dimension-size-x-large);
+ 	}
+ }
+ 
+-/* Stretch the detail button across the item, leaving the menu trigger above it. */
++/* Stretch the detail button across the item, leaving the action buttons above it. */
+ .open {
+ 	position: static;
+ 	display: flex;
+@@ -251,20 +252,24 @@
+ 	column-gap: var(--semantic-dimension-space-gap-small);
+ }
+ 
+-.more {
++.more,
++.dismiss {
+ 	position: relative;
+ 	z-index: 1;
+ 	color: var(--semantic-color-icon-secondary);
++}
++
++.more:last-child {
+ 	margin-inline-end: calc(-1 * var(--semantic-dimension-space-padding-small));
+ }
+ 
+ /* Touch keeps the time and ⋯ side by side. Keep ⋯ visible while the desktop menu has focus. */
+ @media (width >= 48rem) and (hover: hover) and (pointer: fine) {
+-	.actions > * {
++	.actions > :not(.dismiss) {
+ 		grid-area: 1 / 1;
+ 	}
+ 
+-	.more {
++	.more:last-child {
+ 		margin-inline-end: 0;
+ 	}
+ 
+diff --git a/apps/roam/plugins/coding/messages.ts b/apps/roam/plugins/coding/messages.ts
+index 2b0829e..cf6a3d4 100644
+--- a/apps/roam/plugins/coding/messages.ts
++++ b/apps/roam/plugins/coding/messages.ts
+@@ -88,6 +88,14 @@ export const messages = codingPlugin.messages({
+ 			single ? `Inbox, ${count} request waiting` : `Inbox, ${count} requests waiting`,
+ 		inboxBadgeOverflow: "99+",
+ 		inboxWaiting: "Waiting for me",
++		inboxDismissed: "Dismissed",
++		inboxDismiss: (request: string) => `Dismiss without replying: ${request}`,
++		inboxDismissLoaded: (count: number) => `Dismiss all loaded (${formatNumber(count)})`,
++		inboxDismissedCount: (count: number) =>
++			count === 1
++				? "Dismissed 1 request without replying."
++				: `Dismissed ${formatNumber(count)} requests without replying.`,
++		inboxDismissalFailed: "Couldn't update dismissed requests. Try again.",
+ 		inboxDecline: "Decline",
+ 		inboxDeclining: "Declining request…",
+ 		inboxDeclineFailed: "Couldn't decline the request.",
+diff --git a/apps/roam/plugins/coding/test/requests-cards.test.tsx b/apps/roam/plugins/coding/test/requests-cards.test.tsx
+index 468f44c..f8540ca 100644
+--- a/apps/roam/plugins/coding/test/requests-cards.test.tsx
++++ b/apps/roam/plugins/coding/test/requests-cards.test.tsx
+@@ -4,6 +4,7 @@
+ // form's choices, a form of a plugin's own, a question answered, declined, drafted and reread, an elevation's sheet, who
+ // settled it and what the settlement says, and the card of another conversation than the main one. The Inbox:
+ // `requests-inbox.component.test.tsx`; Make: `requests-make.test.tsx`.
++// roam-test: server plugins/coding/test/inbox.server.ts
+ // roam-test: plugins test/plugins/request-types test/plugins/request-raise-probe test/plugins/transcript-answer
+ 
+ import assert from "node:assert/strict";
+@@ -146,7 +147,11 @@ describe("a request's card", () => {
+ 		);
+ 		await card.findByText("Review edit");
+ 		await page.loaded();
+-		assert.ok(card.queryByRole("button") === null);
++		// A mismatched response form must not offer approval. Personal dismissal is independent of the form.
++		assert.deepEqual(card.getAllByRole("button"), [card.getByRole("button", { name: "Dismiss for me" })]);
++		await page.user.click(card.getByRole("button", { name: "Dismiss for me" }));
++		await card.findByText("Request dismissed");
++		assert.deepEqual(replies(page), []);
+ 	});
+ 
+ 	for (const [type, button, sent] of [
+@@ -209,6 +214,21 @@ describe("a request's card", () => {
+ });
+ 
+ describe("a question's card", () => {
++	it("dismisses a question only for me and restores my draft without a reply", async () => {
++		const { page, card } = await cardOf(ask());
++		const field = await card.findByRole<HTMLTextAreaElement>("textbox", { name: "Your answer" });
++		await page.user.type(field, "Not sent");
++		await page.user.click(await card.findByRole("button", { name: "Dismiss for me" }));
++		await card.findByText("Request dismissed");
++		assert.equal(card.queryByRole("textbox"), null);
++		assert.deepEqual(replies(page), []);
++		await page.user.click(await card.findByRole("button", { name: "Show again" }));
++		const restored = await card.findByRole<HTMLTextAreaElement>("textbox", { name: "Your answer" });
++		assert.equal(restored.value, "Not sent");
++		assert.deepEqual(replies(page), []);
++		await waiting(1);
++	});
++
+ 	it("keeps its draft through a refresh and a failed answer, its answer sent once; no field for who may not answer", async () => {
+ 		const { page, card, request, p3, deployFix, role } = await cardOf(ask(), { role: "editor" });
+ 		await card.findByRole("textbox");
+diff --git a/apps/roam/plugins/coding/test/requests-inbox.component.test.tsx b/apps/roam/plugins/coding/test/requests-inbox.component.test.tsx
+index 9da7db8..644de3c 100644
+--- a/apps/roam/plugins/coding/test/requests-inbox.component.test.tsx
++++ b/apps/roam/plugins/coding/test/requests-inbox.component.test.tsx
+@@ -4,6 +4,7 @@
+ // sent once; the desktop's pane and the phone's drawer from request to request; pages and History; drafts, focus and caret
+ // through a reread; the count and dot in the rail; the session's link; its addresses. The cards in a transcript:
+ // `requests-cards.test.tsx`; Make: `requests-make.test.tsx`; the whole page: `requests-inbox.test.ts`.
++// roam-test: server plugins/coding/test/inbox.server.ts
+ // roam-test: plugins test/plugins/request-types
+ 
+ import assert from "node:assert/strict";
+diff --git a/apps/roam/plugins/coding/test/requests-make.test.tsx b/apps/roam/plugins/coding/test/requests-make.test.tsx
+index 9cbc8a4..6c59db5 100644
+--- a/apps/roam/plugins/coding/test/requests-make.test.tsx
++++ b/apps/roam/plugins/coding/test/requests-make.test.tsx
+@@ -4,6 +4,7 @@
+ // without the kind's plugin; an interface's request by a kind that implements it; a provider's by a sign-in of this
+ // visit's own, going on through a refresh. Other cards: `requests-cards.test.tsx`; the Inbox:
+ // `requests-inbox.component.test.tsx`.
++// roam-test: server plugins/coding/test/inbox.server.ts
+ // roam-test: plugins test/plugins/chrome-kinds
+ 
+ import assert from "node:assert/strict";
+diff --git a/apps/roam/plugins/things/page-messages.ts b/apps/roam/plugins/things/page-messages.ts
+index a66cd70..f1d1be3 100644
+--- a/apps/roam/plugins/things/page-messages.ts
++++ b/apps/roam/plugins/things/page-messages.ts
+@@ -67,6 +67,9 @@ export const page = thingsPlugin.messages(
+ 			requestAgent: "Agent",
+ 			requestTitle: "Request",
+ 			requestAsked: "Agent sent a request",
++			requestDismiss: "Dismiss for me",
++			requestDismissed: "Request dismissed",
++			requestRestore: "Show again",
+ 			requestOpen: "Waiting for an answer",
+ 			requestResolved: "Answered",
+ 			requestDeclined: "Declined",
+diff --git a/apps/roam/plugins/things/request-card.tsx b/apps/roam/plugins/things/request-card.tsx
+index e1ceded..71502a6 100644
+--- a/apps/roam/plugins/things/request-card.tsx
++++ b/apps/roam/plugins/things/request-card.tsx
+@@ -5,16 +5,21 @@ import {
+ 	checkValue,
+ 	type MessagesOf,
+ 	NO_TIME,
++	RequestInbox,
+ 	type RequestView,
+ 	type Static,
+ 	type Translator,
+ } from "@earendil-works/pi-roam/v1";
+ import {
+ 	type ChoiceFormProps,
++	CloseIcon,
++	ErrorLine,
+ 	type RequestCard,
+ 	type RequestSettlement,
+ 	RequestSheet,
+ 	SheetFrame,
++	useAction,
++	useHeld,
+ 	useMessages,
+ 	useMessageText,
+ 	useNames,
+@@ -81,6 +86,17 @@ export function RequestCardView({ request, at }: ComponentProps<typeof RequestCa
+ 	const sheet = useSheet();
+ 	// The last read stays shown while a reread is on its way (an answer just sent): no flash of the placeholder.
+ 	const { shown: view, title, icon: Icon } = state;
++	const canHide = view?.canAnswer && !view.youAnswered && !view.youDeclined && !view.outcome;
++	const inbox = useHeld(RequestInbox, canHide ? {} : undefined, []);
++	const held = inbox.kind === "ready" ? inbox.held : undefined;
++	const action = useAction(held);
++	const toggle = () => {
++		if (!held || !state.view || !request) return;
++		const requests = [request];
++		void action.run((ctx) =>
++			view?.dismissed ? held.plain.restore({ requests }, ctx) : held.plain.dismiss({ requests }, ctx),
++		);
++	};
+ 	const reply = view?.youDeclined ? "declined" : view?.youAnswered ? "answered" : undefined;
+ 	const replyAtOpen = useRef<typeof reply>(undefined);
+ 	const openSheet = () => {
+@@ -89,12 +105,36 @@ export function RequestCardView({ request, at }: ComponentProps<typeof RequestCa
+ 	};
+ 	// A request may stay open for other people or settle without a reply from this person.
+ 	useLayoutEffect(() => {
+-		if (sheet.isOpen("request") && reply && reply !== replyAtOpen.current) sheet.close();
+-	}, [sheet, reply]);
++		if (sheet.isOpen("request") && (view?.dismissed || (reply && reply !== replyAtOpen.current))) sheet.close();
++	}, [sheet, reply, view?.dismissed]);
+ 	const text = useMessageText();
+ 	const label = title === undefined ? t("requestTitle") : typeof title === "string" ? title : text(title);
+ 	const shown = view?.available ? view : undefined;
+ 	const status = shown?.outcome?.kind ?? "open";
++	const control =
++		shown && canHide ? (
++			<Button
++				type="button"
++				hierarchy="tertiary"
++				disabled={!held || !state.view || action.pending}
++				data-request-dismiss={request}
++				aria-label={shown.dismissed ? t("requestRestore") : t("requestDismiss")}
++				title={shown.dismissed ? t("requestRestore") : t("requestDismiss")}
++				onClick={toggle}
++			>
++				{shown.dismissed ? t("requestRestore") : <CloseIcon />}
++			</Button>
++		) : null;
++	if (shown?.dismissed && canHide)
++		return (
++			<Card className={styles.card} padded={false}>
++				<Stack align="center" direction="row" gap="auto">
++					<Text>{t("requestDismissed")}</Text>
++					{control}
++				</Stack>
++				<ErrorLine text={action.error} />
++			</Card>
++		);
+ 	const icon = shown && Icon && (
+ 		<span aria-hidden="true" className={styles.icon}>
+ 			<Icon />
+@@ -110,8 +150,12 @@ export function RequestCardView({ request, at }: ComponentProps<typeof RequestCa
+ 						{shown && shown.workspace !== at.session && ` · ${shown.place.replace(/^Root › /, "")}`}
+ 					</Text>
+ 				</Stack>
+-				{shown && <RequestStatus status={status} waiting={shown.waiting} />}
++				<Stack align="center" direction="row" gap="small">
++					{shown && <RequestStatus status={status} waiting={shown.waiting} />}
++					{control}
++				</Stack>
+ 			</Stack>
++			<ErrorLine text={action.error} />
+ 			{shown && (
+ 				<RequestSummary view={shown} level={3}>
+ 					{state.renderDescription(shown)}
+diff --git a/apps/roam/src/things/contract.server.ts b/apps/roam/src/things/contract.server.ts
+index 737598b..e6a86d3 100644
+--- a/apps/roam/src/things/contract.server.ts
++++ b/apps/roam/src/things/contract.server.ts
+@@ -950,7 +950,11 @@ export const ThingsStore = thingsPlugin.local("store", {
+ 		/** Removes one committed record (its owner's, of its thing). Safe to repeat. */
+ 		removeRecord: method(ThingRecordRow),
+ 		inboxPage: method(obj({ ...RequestInboxFields, person: PersonId }), StoredRequestPage),
+-		inboxActionablePage: method(obj({ ...RequestPageFields, person: PersonId }), StoredRequestPage),
++		inboxActionablePage: method(
++			obj({ ...RequestPageFields, person: PersonId, dismissed: opt(bool()) }),
++			StoredRequestPage,
++		),
++		setInboxDismissed: method(obj({ person: PersonId, requests: arr(RequestId), dismissed: bool() }), nul()),
+ 		inboxCount: method(obj({ person: PersonId }), int()),
+ 		sessionRequestPage: method(obj({ session: SessionId, page: SessionRequestPageArgs }), SessionRequestPage),
+ 		readSessionRequest: method(obj({ session: SessionId, request: RequestId }), SessionRequestRow),
+diff --git a/apps/roam/src/things/request-contract.ts b/apps/roam/src/things/request-contract.ts
+index 902f36f..025ae90 100644
+--- a/apps/roam/src/things/request-contract.ts
++++ b/apps/roam/src/things/request-contract.ts
+@@ -144,6 +144,7 @@ const RequestViewFields = {
+ 			ancestors: opt(arr(str())),
+ 		}),
+ 	),
++	dismissed: opt(bool()),
+ 	youDeclined: opt(bool()),
+ 	youAnswered: bool(),
+ 	yourAnswer: opt(RequestValue),
+@@ -212,6 +213,9 @@ export const RequestInbox = thingsPlugin.remote("request-inbox", {
+ 		count: method(obj({}), int()),
+ 		page: method(obj(RequestInboxFields), RequestInboxPage),
+ 		actionablePage: method(obj(RequestPageFields), RequestInboxPage),
++		dismissedPage: method(obj(RequestPageFields), RequestInboxPage),
++		dismiss: method(obj({ requests: arr(RequestId) }), nul()),
++		restore: method(obj({ requests: arr(RequestId) }), nul()),
+ 	},
+ });
+ 
+diff --git a/apps/roam/src/things/request-objects.ts b/apps/roam/src/things/request-objects.ts
+index 54b2ab2..5c36084 100644
+--- a/apps/roam/src/things/request-objects.ts
++++ b/apps/roam/src/things/request-objects.ts
+@@ -97,6 +97,10 @@ export function serveRequestObjects(host: FacetHost<PiRoamPrincipal>): void {
+ 				page: async (args, ctx) => projectPage(await store.inboxPage({ ...args, person }, ctx), principal, ctx),
+ 				actionablePage: async (args, ctx) =>
+ 					projectPage(await store.inboxActionablePage({ ...args, person }, ctx), principal, ctx),
++				dismissedPage: async (args, ctx) =>
++					projectPage(await store.inboxActionablePage({ ...args, person, dismissed: true }, ctx), principal, ctx),
++				dismiss: ({ requests }, ctx) => store.setInboxDismissed({ person, requests, dismissed: true }, ctx),
++				restore: ({ requests }, ctx) => store.setInboxDismissed({ person, requests, dismissed: false }, ctx),
+ 			};
+ 		},
+ 		{ admit: (_params, principal) => constant(principal.kind === "person" ? allow({}) : DENIED) },
+diff --git a/apps/roam/src/things/request-store.ts b/apps/roam/src/things/request-store.ts
+index 91ef0d2..d6dd3dd 100644
+--- a/apps/roam/src/things/request-store.ts
++++ b/apps/roam/src/things/request-store.ts
+@@ -85,6 +85,7 @@ import {
+ 	ElevationApprovals,
+ 	RequestAddressees,
+ 	RequestConversations,
++	RequestDismissals,
+ 	type RequestForms,
+ 	Requests,
+ 	RoleRequestInvocations,
+@@ -119,6 +120,7 @@ const ELEVATION_KEY = "admin";
+ export class RequestStore {
+ 	readonly #rows;
+ 	readonly #addressees;
++	readonly #dismissals;
+ 	readonly #roleInvocations;
+ 	readonly #approvals;
+ 	readonly #conversations;
+@@ -140,6 +142,7 @@ export class RequestStore {
+ 	) {
+ 		this.#rows = self.table(Requests);
+ 		this.#addressees = self.table(RequestAddressees);
++		this.#dismissals = self.table(RequestDismissals);
+ 		this.#roleInvocations = self.table(RoleRequestInvocations);
+ 		this.#approvals = self.table(ElevationApprovals);
+ 		this.#conversations = self.table(RequestConversations);
+@@ -611,6 +614,7 @@ export class RequestStore {
+ 			for await (const { request } of tx.rows(this.#rows, at)) gone.add(request);
+ 		for (const request of gone) {
+ 			tx.deleteWhere(this.#addressees, (r) => eq(r.request, request));
++			tx.deleteWhere(this.#dismissals, (r) => eq(r.request, request));
+ 			tx.deleteWhere(this.#roleInvocations, (r) => eq(r.request, request));
+ 			tx.deleteWhere(this.#conversations, (r) => eq(r.request, request));
+ 			tx.delete(this.#rows, { request });
+@@ -724,7 +728,11 @@ export class RequestStore {
+ 		for (const request of new Set([...closings.keys(), ...removals.keys()])) {
+ 			const removed = removals.get(request);
+ 			const row = await tx.get(this.#rows, { request });
+-			if (removed !== undefined) for (const person of removed) tx.delete(this.#addressees, { request, person });
++			if (removed !== undefined)
++				for (const person of removed) {
++					tx.delete(this.#addressees, { request, person });
++					tx.delete(this.#dismissals, { request, person });
++				}
+ 			if (row === undefined) continue;
+ 			const members = await this.#members(tx, request);
+ 			const survivors = removed === undefined ? members : members.filter(({ person }) => !removed.has(person));
+@@ -786,13 +794,33 @@ export class RequestStore {
+ 		return { rows };
+ 	}
+ 
+-	/** Counts unanswered open requests the recipient is still allowed to answer. */
++	/** A view change is not a response. Never queue a delivery or modify another recipient's revision.
++	 * A concurrently settled, expired or inaccessible request is a no-op, including in a batch. */
++	async setDismissed(tx: Tx, person: PersonId, ids: readonly RequestId[], dismissed: boolean): Promise<null> {
++		const now = epochNow();
++		for (const request of new Set(ids)) {
++			const key = { request, person };
++			const member = await tx.get(this.#addressees, key);
++			if (!member || member.closed || !(await this.#actionable(tx, member, now))) continue;
++			if ((await this.#hidden(tx, member)) === dismissed) continue;
++			if (dismissed) tx.put(this.#dismissals, { ...key, at: now });
++			else tx.delete(this.#dismissals, key);
++			tx.update(this.#addressees, key, { revision: uuidv7() });
++		}
++		return null;
++	}
++
++	async #hidden(tx: Tx, member: Recipient) {
++		return (await tx.get(this.#dismissals, { request: member.request, person: member.person })) !== undefined;
++	}
++
++	/** Counts unanswered, visible requests the recipient is still allowed to answer. */
+ 	async count(tx: Tx, person: PersonId): Promise<number> {
+ 		const recipients = query(RequestAddressees).where((r) => and(eq(r.person, person), eq(r.closed, false)));
+ 		const now = epochNow();
+ 		let count = 0;
+ 		for await (const member of tx.rows(this.#addressees, recipients))
+-			if ((await this.#actionable(tx, member, now)) !== undefined) count++;
++			if (!(await this.#hidden(tx, member)) && (await this.#actionable(tx, member, now)) !== undefined) count++;
+ 		return count;
+ 	}
+ 
+@@ -801,6 +829,7 @@ export class RequestStore {
+ 		tx: Tx,
+ 		person: PersonId,
+ 		{ after, limit }: InboxCursor,
++		dismissed = false,
+ 	): Promise<Static<typeof StoredRequestPage>> {
+ 		const recipients = query(RequestAddressees)
+ 			.where((r) =>
+@@ -810,12 +839,14 @@ export class RequestStore {
+ 		const now = epochNow();
+ 		const rows: StoredRequestView[] = [];
+ 		for await (const member of tx.rows(this.#addressees, recipients)) {
++			if ((await this.#hidden(tx, member)) !== dismissed) continue;
+ 			const item = await this.#actionable(tx, member, now);
+ 			if (item === undefined) continue;
+ 			if (rows.length === limit) return { rows, next: rows.at(-1)!.request };
+ 			const { row, type, form } = item;
+ 			const members = (await this.#members(tx, row.request)).filter(({ eligible }) => eligible);
+-			rows.push(this.#project(row, member, members, type, form, now, await this.#placement(tx, row)));
++			const projected = this.#project(row, member, members, type, form, now, await this.#placement(tx, row));
++			rows.push(dismissed ? { ...projected, dismissed: true } : projected);
+ 		}
+ 		return { rows };
+ 	}
+@@ -868,7 +899,10 @@ export class RequestStore {
+ 		const type = await this.#type(tx, row.type);
+ 		const members = (await this.#members(tx, row.request)).filter(({ eligible }) => eligible);
+ 		const form = await interpretRequest(row, type, () => members);
+-		return this.#project(row, member, members, type, form, epochNow(), await this.#placement(tx, row, at));
++		const view = this.#project(row, member, members, type, form, epochNow(), await this.#placement(tx, row, at));
++		return view.canAnswer && member.reply === null && (await this.#hidden(tx, member))
++			? { ...view, dismissed: true }
++			: view;
+ 	}
+ 
+ 	async #placement(
+@@ -1120,8 +1154,11 @@ export class RequestStore {
+ 						...(target === undefined ? {} : { delivery: "pending" as const }),
+ 					},
+ 		);
+-		for (const { person } of members)
++		if (outcome !== null) tx.deleteWhere(this.#dismissals, (r) => eq(r.request, request));
++		for (const { person, reply } of members) {
++			if (outcome === null && reply !== null) tx.delete(this.#dismissals, { request, person });
+ 			tx.update(this.#addressees, { request, person }, outcome === null ? { revision } : { closed: true, revision });
++		}
+ 	}
+ }
+ 
+diff --git a/apps/roam/src/things/request-tables.ts b/apps/roam/src/things/request-tables.ts
+index a9318f3..59cbbcd 100644
+--- a/apps/roam/src/things/request-tables.ts
++++ b/apps/roam/src/things/request-tables.ts
+@@ -83,6 +83,13 @@ export const RequestAddressees = thingsPlugin.table("request-addressees", {
+ 	indexes: { by_inbox: ["person", "closed", "request"], by_revision: ["person", "revision"] },
+ });
+ 
++/** Personal presentation only. Separate from response rows so older builds can still read their schema. */
++export const RequestDismissals = thingsPlugin.table("request-dismissals", {
++	version: 1,
++	columns: { request: RequestId, person: PersonId, at: EpochMs },
++	key: ["request", "person"],
++});
++
+ /** The last accepted version and schema fingerprint of each request type. */
+ export const RequestForms = thingsPlugin.table("request-forms", {
+ 	version: 1,
+diff --git a/apps/roam/src/things/store.ts b/apps/roam/src/things/store.ts
+index 89ba844..b0a8dac 100644
+--- a/apps/roam/src/things/store.ts
++++ b/apps/roam/src/things/store.ts
+@@ -1170,8 +1170,10 @@ export function serveStore(host: FacetHost<PiRoamPrincipal>): void {
+ 			requestAccessRevision: self.derive([requestAccess], ([revision]) => revision),
+ 			requestDeletions: self.derive([requestDeletions], ([revision]) => revision),
+ 			inboxPage: ({ person, ...args }, ctx) => self.tx((tx) => requests.page(tx, person, args), ctx),
+-			inboxActionablePage: ({ person, ...args }, ctx) =>
+-				self.tx((tx) => requests.actionablePage(tx, person, args), ctx),
++			inboxActionablePage: ({ person, dismissed, ...args }, ctx) =>
++				self.tx((tx) => requests.actionablePage(tx, person, args, dismissed), ctx),
++			setInboxDismissed: ({ person, requests: ids, dismissed }, ctx) =>
++				self.tx((tx) => requests.setDismissed(tx, person, ids, dismissed), ctx),
+ 			inboxCount: ({ person }, ctx) => self.tx((tx) => requests.count(tx, person), ctx),
+ 			sessionRequestPage: ({ session, page }, ctx) => self.tx((tx) => requests.pageSession(tx, session, page), ctx),
+ 			readSessionRequest: ({ session, request }, ctx) =>
+diff --git a/apps/roam/test/things/request-inbox.test.ts b/apps/roam/test/things/request-inbox.test.ts
+index cb3a4e9..b750c17 100644
+--- a/apps/roam/test/things/request-inbox.test.ts
++++ b/apps/roam/test/things/request-inbox.test.ts
+@@ -249,6 +249,74 @@ async function upgradeQuestion(w: World) {
+ 
+ const denied = (error: unknown) => isChordError(error, "forbidden");
+ 
++test("dismissal is private, durable and reversible; pages filter before limiting and no reply is recorded", async (t) => {
++	const { first, place, ana, bo, cy, reopen } = await setup(t);
++	const make = async () => (await raiseQuestion(first, place, [ana.person, bo.person])).request;
++	const oldest = await make();
++	const middle = await make();
++	const latest = await make();
++	await asInbox(first, ana, async (ctx) => {
++		const inbox = await ctx.get(RequestInbox, {});
++		const requests = [latest, latest, oldest];
++		await inbox.dismiss({ requests }, ctx);
++		await inbox.dismiss({ requests }, ctx);
++		assert.equal(await inbox.count({}, ctx), 1);
++		const active = await inbox.actionablePage({ limit: 1 }, ctx);
++		assert.deepEqual(
++			active.rows.map((r) => r.request),
++			[middle],
++		);
++		assert.equal(active.next, undefined);
++		const hidden = await inbox.dismissedPage({ limit: 1 }, ctx);
++		assert.equal(hidden.rows[0]?.request, latest);
++		assert.equal(hidden.rows[0]?.dismissed, true);
++		assert.equal(hidden.next, latest);
++		const rest = await inbox.dismissedPage({ after: latest, limit: 1 }, ctx);
++		assert.deepEqual(
++			rest.rows.map((r) => r.request),
++			[oldest],
++		);
++		const view = withTicks(await ctx.get(Request, { request: latest }), "view");
++		assert.ok(view);
++		const card = await view.read({}, ctx);
++		assert.equal(card.dismissed, true);
++		assert.equal(card.canAnswer, true);
++		assert.equal(card.youAnswered, false);
++		assert.equal(card.youDeclined, false);
++		assert.equal(card.answered, 0);
++		assert.equal(card.outcome, null);
++	});
++	await asInbox(first, cy, async (ctx) => {
++		const inbox = await ctx.get(RequestInbox, {});
++		await inbox.dismiss({ requests: [latest] }, ctx);
++		assert.deepEqual(await inbox.dismissedPage({ limit: 5 }, ctx), { rows: [] });
++	});
++	assert.equal((await snapshot(first, bo)).count, 3);
++	const newer = await make();
++	const w = await reopen([]);
++	await asInbox(w, ana, async (ctx) => {
++		const inbox = await ctx.get(RequestInbox, {});
++		const active = await inbox.actionablePage({ limit: 10 }, ctx);
++		assert.deepEqual(
++			active.rows.map((r) => r.request),
++			[newer, middle],
++		);
++		await inbox.restore({ requests: [latest] }, ctx);
++		await inbox.restore({ requests: [latest] }, ctx);
++		assert.equal(await inbox.count({}, ctx), 3);
++	});
++	await answerQuestion(w, bo, oldest, "Yes");
++	await answerQuestion(w, ana, oldest, "Yes");
++	await asInbox(w, ana, async (ctx) => {
++		const inbox = await ctx.get(RequestInbox, {});
++		await inbox.restore({ requests: [oldest] }, ctx);
++		await inbox.dismiss({ requests: [oldest] }, ctx);
++		assert.deepEqual(await inbox.dismissedPage({ limit: 5 }, ctx), { rows: [] });
++		assert.equal(await inbox.count({}, ctx), 3);
++	});
++	assert.equal((await snapshot(w, ana, true)).rows[0]?.request, oldest);
++});
++
+ test("Inbox pages only the signed-in person's memberships; count is unanswered and actionable", async (t) => {
+ 	const { ana, bo, cy, reopen } = await setup(t);
+ 	const a = { person: ana.person };
+diff --git a/apps/roam/plugins/coding/inbox-dismissals.tsx b/apps/roam/plugins/coding/inbox-dismissals.tsx
+new file mode 100644
+index 0000000..8a04eec
+--- /dev/null
++++ b/apps/roam/plugins/coding/inbox-dismissals.tsx
+@@ -0,0 +1,86 @@
++// Dismiss and Undo change only the reader's Inbox. Neither borrows Decline's timer or a request's respond tick.
++
++import { Button, IconButton, Stack, Text } from "@earendil-works/elanor-react";
++import type { RequestId, RequestView } from "@earendil-works/pi-roam/v1";
++import { CloseIcon, useAction, useMessages } from "@earendil-works/pi-roam/v1/web";
++import { useState } from "react";
++import styles from "./inbox.module.css";
++import type { InboxData } from "./inbox-data.ts";
++import { InboxError } from "./inbox-parts.tsx";
++import { messages } from "./messages.ts";
++
++export type Dismissals = ReturnType<typeof useDismissals>;
++
++/** Share one undo snapshot between the list and the detail, even when the last waiting request closes the drawer. */
++export function useDismissals({ serverRevision, refresh }: InboxData) {
++	const { held, connected, person } = serverRevision;
++	const action = useAction(held);
++	const [last, setLast] = useState<{ person: typeof person; requests: RequestId[] }>();
++	const undo = last?.person === person ? last?.requests : undefined;
++	const change = async (method: "dismiss" | "restore", requests: RequestId[]) => {
++		if (!held || !connected || action.pending) return;
++		const result = await action.run((ctx) => held.plain[method]({ requests }, ctx));
++		if (result.kind !== "done") return;
++		setLast(method === "dismiss" ? { person, requests } : undefined);
++		refresh(serverRevision);
++	};
++	return { change, undo, disabled: !held || !connected || action.pending, failed: action.error !== undefined };
++}
++
++/** Render the feedback in the active pane, including on a phone where the drawer covers the list. */
++export function DismissalStatus({ actions }: { readonly actions: Dismissals }) {
++	const { t } = useMessages(messages);
++	const { undo, disabled, failed, change } = actions;
++	return (
++		<>
++			{failed && <InboxError>{t("inboxDismissalFailed")}</InboxError>}
++			{undo && (
++				<Stack direction="row" align="center" gap="auto">
++					<Text role="status">{t("inboxDismissedCount", undo.length)}</Text>
++					<Button
++						className={styles.undo}
++						hierarchy="tertiary"
++						disabled={disabled}
++						onClick={() => change("restore", undo)}
++					>
++						{t("inboxUndo")}
++					</Button>
++				</Stack>
++			)}
++		</>
++	);
++}
++
++/** A separate button outside the request form and its response controls. */
++export function DismissalButton({ row, actions }: { readonly row: RequestView; readonly actions: Dismissals }) {
++	const { t } = useMessages(messages);
++	if (row.dismissed) {
++		return (
++			<Button
++				className={styles.dismiss}
++				hierarchy="tertiary"
++				data-coding-inbox-restore={row.request}
++				disabled={actions.disabled}
++				onClick={() => actions.change("restore", [row.request])}
++			>
++				{t("restore")}
++			</Button>
++		);
++	}
++	if (!row.available || !row.canAnswer || row.outcome || row.youAnswered || row.youDeclined) return null;
++	const label = t("inboxDismiss", row.description);
++	return (
++		<IconButton
++			className={styles.dismiss}
++			hierarchy="tertiary"
++			density="default"
++			aria-label={label}
++			title={label}
++			data-coding-inbox-dismiss={row.request}
++			disabled={actions.disabled}
++			onClick={() => actions.change("dismiss", [row.request])}
++		>
++			<CloseIcon />
++		</IconButton>
++	);
++}
+diff --git a/apps/roam/plugins/coding/test/inbox.server.ts b/apps/roam/plugins/coding/test/inbox.server.ts
+new file mode 100644
+index 0000000..6b9619d
+--- /dev/null
++++ b/apps/roam/plugins/coding/test/inbox.server.ts
+@@ -0,0 +1,7 @@
++// SSH hosts reject activation on Windows (plugins/ssh/runtime.ts). These tests need only local requests.
++
++import type { ComponentServer } from "../../../test/component-server.ts";
++
++export function server(): ComponentServer {
++	return { options: process.platform === "win32" ? { leaveOut: ["ssh"] } : {}, reset: () => {} };
++}
+diff --git a/apps/roam/plugins/coding/test/requests-dismiss.component.test.tsx b/apps/roam/plugins/coding/test/requests-dismiss.component.test.tsx
+new file mode 100644
+index 0000000..8ed89d4
+--- /dev/null
++++ b/apps/roam/plugins/coding/test/requests-dismiss.component.test.tsx
+@@ -0,0 +1,144 @@
++// Dismiss through the real Inbox and count, watching the calls separately: hiding a row must never send a reply.
++// roam-test: server plugins/coding/test/inbox.server.ts
++// roam-test: plugins test/plugins/request-types
++
++import assert from "node:assert/strict";
++import { it } from "node:test";
++import { RequestInbox } from "@earendil-works/pi-roam/v1";
++import { PHONE } from "@earendil-works/pi-roam/v1/testing";
++import { within } from "@testing-library/dom";
++import { Formless } from "../../../test/plugins/request-types/contract.ts";
++import { asked, declines } from "../../../test/requests.node.ts";
++import { absent, gone, present } from "../../../test/world-page.tsx";
++import {
++	answerField,
++	caughtUp,
++	DETAIL,
++	directOf,
++	inboxPage,
++	itemOf,
++	listOf,
++	openMenu,
++	question,
++	replies,
++	rowOf,
++	submit,
++	waiting,
++} from "./inbox-page.tsx";
++
++const DISMISS = "[data-coding-inbox-dismiss]";
++const RESTORE = "[data-coding-inbox-restore]";
++
++it("dismisses only the focused row by keyboard and Undo puts it back without replying", async () => {
++	const { page, first, second } = await inboxPage({}, async (world) => ({
++		address: listOf(world),
++		first: await question(world.p3),
++		second: await question(world.p3),
++	}));
++	await waiting(2);
++	const button = within(await present(itemOf(first))).getByRole("button", { name: /Dismiss without replying/ });
++	button.focus();
++	await page.user.keyboard("{Enter}");
++	await waiting(1);
++	await present(rowOf(second));
++	assert.ok(absent(itemOf(first)) && absent(DETAIL));
++	await page.user.click(await page.screen.findByRole("button", { name: "Undo" }));
++	await waiting(2);
++	await openMenu(page, first);
++	assert.ok(page.screen.getByRole("menuitem", { name: "Decline" }));
++	assert.deepEqual(replies(page), []);
++});
++
++it("keeps Dismissed alongside History and restores a custom request from its row without needing a form", async () => {
++	const { page, custom, other } = await inboxPage({ viewport: PHONE }, async (world) => {
++		await declines(world.person, await question(world.p3));
++		const custom = await asked({ workspace: world.p3, type: Formless.name, input: { about: "Custom approval" } });
++		return { address: listOf(world), custom, other: await question(world.p3) };
++	});
++	await waiting(2);
++	await page.user.click(await present(`${itemOf(custom)} ${DISMISS}`));
++	await waiting(1);
++	await present(rowOf(other));
++	const dismissed = await page.screen.findByRole("tab", { name: "Dismissed" });
++	const tabs = within(dismissed.closest<HTMLElement>('[role="tablist"]')!);
++	assert.equal(tabs.getAllByRole("tab").length, 3);
++	assert.ok(tabs.getByRole("tab", { name: "History" }));
++	await page.user.click(dismissed);
++	await page.user.click(await present(`${itemOf(custom)} ${RESTORE}`));
++	await waiting(2);
++	await present(`${itemOf(custom)} ${DISMISS}`);
++	assert.ok(absent(DETAIL));
++	assert.deepEqual(replies(page), []);
++});
++
++it("dismisses from the phone detail, then restores from Dismissed without submitting the form", async () => {
++	const { page, request } = await inboxPage({ viewport: PHONE }, async (world) => ({
++		address: listOf(world),
++		request: await question(world.p3),
++	}));
++	await page.user.click(await present(rowOf(request)));
++	await page.user.type(await answerField(page), "Unsent draft");
++	await page.user.click(await present(`${DETAIL} ${DISMISS}`));
++	await caughtUp(page);
++	await waiting(0);
++	await page.user.click(await page.screen.findByRole("tab", { name: "Dismissed" }));
++	await page.user.click(await present(rowOf(request)));
++	const restore = await present(`${DETAIL} ${RESTORE}`);
++	assert.equal(page.screen.queryByRole("button", { name: "Submit" }), null);
++	await page.user.click(restore);
++	await gone(DETAIL);
++	await waiting(1);
++	await page.user.click(await present(rowOf(request)));
++	await submit(page);
++	assert.deepEqual(replies(page), []);
++});
++
++it("keeps a direct request usable after a failed dismissal and lets the reader restore it in place", async () => {
++	const { page } = await inboxPage({}, async (world) => ({
++		address: directOf(world, await question(world.p3, "Choose?", ["One", "Two"])),
++	}));
++	await waiting(1);
++	page.calls.refuse(RequestInbox, "dismiss", new Error("Unavailable now"));
++	await page.user.click(await present(`${DETAIL} ${DISMISS}`));
++	await page.screen.findByText("Couldn't update dismissed requests. Try again.");
++	await submit(page);
++	await page.user.click(await present(`${DETAIL} ${DISMISS}`));
++	await waiting(0);
++	await page.user.click(await present(`${DETAIL} ${RESTORE}`));
++	await waiting(1);
++	await submit(page);
++	assert.deepEqual(replies(page), []);
++});
++
++it("dismisses exactly the loaded snapshot, not another page or a later arrival, and undoes that snapshot", async () => {
++	const { page, p3, oldest, loaded } = await inboxPage({}, async (world) => {
++		const oldest = await question(world.p3);
++		const loaded = [];
++		for (let n = 0; n < 25; n++) loaded.unshift(await question(world.p3, `Question ${n}?`));
++		return { address: listOf(world), oldest, loaded };
++	});
++	await waiting(26);
++	const write = page.calls.hold(RequestInbox, "dismiss");
++	await page.user.click(await page.screen.findByRole("button", { name: "Dismiss all loaded (25)" }));
++	await write.made;
++	const arrival = await question(p3);
++	await present(rowOf(arrival));
++	write.release();
++	await waiting(2);
++	await present(rowOf(oldest));
++	assert.ok(!absent(rowOf(arrival)));
++	await page.user.click(await page.screen.findByRole("button", { name: "Undo" }));
++	await waiting(27);
++	assert.deepEqual(
++		page.calls.log
++			.filter(
++				({ contract, method }) => contract === RequestInbox.name && (method === "dismiss" || method === "restore"),
++			)
++			.map(({ method, args }) => ({ method, args: args[0] })),
++		[
++			{ method: "dismiss", args: { requests: loaded } },
++			{ method: "restore", args: { requests: loaded } },
++		],
++	);
++	assert.deepEqual(replies(page), []);
++});
+diff --git a/apps/roam/test/dismiss-threads.test.ts b/apps/roam/test/dismiss-threads.test.ts
+new file mode 100644
+index 0000000..c3b6fd1
+--- /dev/null
++++ b/apps/roam/test/dismiss-threads.test.ts
+@@ -0,0 +1,111 @@
++// Opt-in integration against the actual replacement rail and GenUI, not the SDK stand-ins.
++import assert from "node:assert/strict";
++import { join } from "node:path";
++import { it } from "node:test";
++import {
++	BACKGROUND_CONTEXT as context,
++	Question,
++	Request,
++	RequestInbox,
++	SessionRequestWrites,
++	sessionOf,
++	withTicks,
++} from "@earendil-works/pi-roam/v1";
++import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
++import {
++	BROWSER_SKIP,
++	DESKTOP,
++	ids,
++	openPage,
++	owner,
++	ROOT_CONVERSATION,
++	thingsStore,
++} from "@earendil-works/pi-roam/v1/testing";
++import { pathTo } from "./page-tools.ts";
++import { eventually } from "./until.ts";
++
++const root = process.env.PI_DISMISS_PLUGINS;
++it(
++	"Threads and the native card follow one private Inbox revision without replying",
++	{
++		skip: BROWSER_SKIP || !root,
++		timeout: 90000,
++	},
++	async (t) => {
++		assert.ok(root);
++		const page = await openPage(
++			{
++				plugins: [join(root, "threads"), join(root, "genui")],
++				as: owner,
++				viewport: DESKTOP,
++				leaveOut: process.platform === "win32" ? ["ssh"] : [],
++			},
++			context,
++		);
++		t.after(() => page.close(context));
++		const { server, browser } = page;
++		const store = await thingsStore(server.host, context);
++		const by = { kind: "plugin", plugin: ids.plugin("test.dismiss") } as const;
++		const session = sessionOf(
++			await store.makeWorkspace(
++				{ workspace: store.pi, kind: SessionWorkspace.name, name: "Trip", input: {}, by },
++				context,
++			),
++		);
++		const ask = async (invocation: string) => {
++			const { request } = await server.host.root(
++				async (ctx) =>
++					(await ctx.get(SessionRequestWrites, { session })).raise(
++						{
++							type: Question.name,
++							input: { question: "Where?" },
++							why: "Choose",
++							origin: { conversation: ROOT_CONVERSATION, toolCall: invocation },
++							invocation,
++						},
++						ctx,
++					),
++				context,
++				{ principal: { kind: "worker", session } },
++			);
++			await server.host.root(
++				async (ctx) => {
++					const view = withTicks(await ctx.get(Request, { request }), "view");
++					assert.ok(view);
++					await eventually(async () => assert.ok((await view.read({}, ctx)).conversation?.entry));
++				},
++				context,
++				{ principal: page.as },
++			);
++			return request;
++		};
++		const request = await ask("1");
++		const url = pathTo([store.pi, session], "?app=pi.coding.app");
++		await page.open(url);
++		const rail = `[data-threads-row="${session}"]`;
++		const button = `${rail} button[aria-label^="Dismiss request:"]:not(:disabled)`;
++		const visible = (selector: string) => `document.querySelector(${JSON.stringify(selector)}) !== null`;
++		const restore = `[data-request-dismiss="${request}"][aria-label="Show again"]`;
++		await browser.wait(visible(button));
++		await browser.click(button);
++		await browser.wait(visible(restore));
++		await browser.wait(`!document.querySelector(${JSON.stringify(rail)})?.textContent.includes("Needs you")`);
++		await server.host.root(
++			async (ctx) => {
++				const inbox = await ctx.get(RequestInbox, {});
++				assert.equal(await inbox.count({}, ctx), 0);
++				const hidden = await inbox.dismissedPage({ limit: 5 }, ctx);
++				assert.equal(hidden.rows[0]?.request, request);
++				assert.equal(hidden.rows[0]?.outcome, null);
++				assert.equal(hidden.rows[0]?.answered, 0);
++				assert.equal(hidden.rows[0]?.declined, 0);
++			},
++			context,
++			{ principal: page.as },
++		);
++		await ask("2");
++		await browser.wait(visible(button));
++		await browser.click(restore);
++		await browser.wait(visible(`${rail} button[aria-label="2 requests for Trip"]`));
++	},
++);

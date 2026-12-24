@@ -1,0 +1,18 @@
+Generative UI for Pi Roam
+Copyright (c) 2026 Superdao, licensed under the MIT License (LICENSE).
+
+original/ is a modified copy of dsh-genui 0.17.0 by changfenhuang and the omdsh-dev contributors
+(https://github.com/omdsh-dev/dsh-genui), taken from ohmydsh's build of it, @t3labs/ohmydsh-genui 0.17.2
+(https://github.com/T3-Venture-Labs-Limited/ohmydsh, packages/genui). Almost all of its code is theirs, under the MIT
+License, Copyright (c) 2026 dsh-external (original/LICENSE, original/NOTICE, original/UPSTREAM.md). components.ts is
+condensed from its guide (original/SKILL.md).
+
+What changed for Pi Roam (each place says "Pi Roam"): the DSH plugin, its host adapters, panel dock, template drawer,
+trophies and dsh-go projection are gone; Pi's theme, code blocks and Mermaid engine (Pele) replace DSH's; engines,
+the map's worker and stylesheets load as the page's own files; media of other sites never load; charts take no
+pictures by address; a map being written follows its places.
+
+assets/ bundles third-party libraries under their own licences: Apache ECharts 5.6.0, zrender and echarts-wordcloud 2.1.0,
+three.js 0.180.0, MapLibre GL JS 6.16.0, KaTeX 0.19.1, Pele 1.13.0, Floating UI, React 19 in saved pages, twitter-text 3.1.0
+and their dependencies. licenses/bundled.md lists each with its licence text. OpenAI Apps SDK UI icons (MIT) and Simple Icons
+(CC0-1.0) are in original/THIRD_PARTY_NOTICES.md.

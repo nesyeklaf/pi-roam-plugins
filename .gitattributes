@@ -1,1 +1,5 @@
 * text=auto eol=lf
+compat/pi-roam/*.patch text eol=lf whitespace=-blank-at-eol,-space-before-tab
+genui/assets/* linguist-generated=true
+genui/original/** linguist-vendored=true
+genui/assets/three.JS whitespace=-blank-at-eol
