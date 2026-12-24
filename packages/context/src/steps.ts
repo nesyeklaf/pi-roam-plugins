@@ -22,10 +22,10 @@ const each = ({ from, to }: Span, visit: (i: number) => void) => {
  * A step is finished if the historian or the newest mark says so and neither says otherwise. An open step of the
  * historian is not contradicted by a finished part the historian itself reports inside it, and a completed mark that
  * holds it and ends later supersedes it.
- * The current investigation is what follows the last step that was ever finished, or the last request if none was. It
- * starts earlier for the open step that reaches furthest, if past that point. Reopening is not part of that: a reopened
- * step, finished or gone from the view before (`left`), and the step the newest mark calls open keep only their own
- * entries, which a release takes last (`reopened`).
+ * The current investigation is the open step that reaches furthest, if past the last step that was ever finished, and
+ * everything after it, so older open work can give way. Without such a step it is what follows the last finished one, or
+ * the last request if none was finished. Reopening is not part of that: a reopened step, finished or gone from the view before (`left`), and the step
+ * the newest mark calls open keep only their own entries, which a release takes last (`reopened`).
  */
 export function stepState(
 	entries: readonly LogEntry[],
@@ -84,8 +84,9 @@ export function stepState(
 		...openSteps,
 		...marked.filter((mark) => mark.state === "open" && newest.get(mark.to)?.state === "open" && !gone(mark)),
 	];
-	const furthest = unfinished.toSorted((a, b) => b.to - a.to)[0];
-	if (furthest && furthest.to >= lastDone) currentFrom = Math.min(currentFrom, furthest.from);
+	// Of two that reach equally far, the outer one.
+	const furthest = unfinished.toSorted((a, b) => b.to - a.to || a.from - b.from)[0];
+	if (furthest && furthest.to >= lastDone) currentFrom = furthest.from;
 	const reopenedNow = new Set(reopenedDone);
 	const newestMark = marked.at(-1);
 	if (newestMark?.state === "open") each(newestMark, (i) => reopenedNow.add(i));

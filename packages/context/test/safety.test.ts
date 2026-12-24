@@ -437,14 +437,18 @@ it("keeps the tail a forced pass asks for, and prunes before it hands off", () =
 });
 
 it("hands off in a later forced pass when the step cuts leave a request that does not fit", () => {
-	// The check counts 30,000 tokens that the estimate does not see, so no estimate below a limit settles it.
+	// The check counts what the estimate does not see: 30,000 tokens more, and ten times the current work. So the step
+	// cut alone always looks enough to the estimate, at every lowered budget, and never fits.
+	const tokens = (list: readonly Message[]) => Math.ceil(measure(list).bytes * 0.28);
+	const dense = (m: Message) => m.role === "assistant" && JSON.stringify(m).includes("current zzz");
 	const engine = Object.assign(new Engine(() => undefined), {
 		config: resolveConfig(),
-		counter: (list: readonly Message[]) => Math.ceil(measure(list).bytes * 0.28) + 30_000,
+		counter: (list: readonly Message[]) => tokens(list) + 9 * tokens(list.filter(dense)) + 30_000,
 	});
 	const target = { id: "claude-test", provider: "p", contextWindow: 64_000, maxTokens: 4_000 } as Model<Api>;
 	const bulk = (name: string, tokens: number) => assistant(`${name} ${"w".repeat(tokens / 0.28)}`);
-	const messages = [user("goal"), bulk("finished", 8_000), bulk("current", 16_000), user("next"), assistant("on it")];
+	const current = assistant(`current ${"z".repeat(1_500 / 0.28)}`);
+	const messages = [user("goal"), bulk("finished", 28_000), current, user("next"), assistant("on it")];
 	const logged = context(messages);
 	const finished: ChapterCard = {
 		...card(2, 2),
@@ -474,4 +478,23 @@ it("shrinks the handoff text when no tail alone lets the request fit beside larg
 	const { output, check, limit } = engine.build(context(messages, [system]), messages, target, options);
 	assert.ok(check.fits, `${check.tokens} of ${limit}`);
 	assert.match(JSON.stringify(output), /latest: run the port test/);
+});
+
+it("keeps a long tail in a lowered budget when the passes before it only pruned", () => {
+	const tokens = (list: readonly Message[]) => Math.ceil(measure(list).bytes * 0.28);
+	const engine = Object.assign(new Engine(() => undefined), {
+		config: resolveConfig(),
+		counter: (list: readonly Message[]) => tokens(list) + 135_000,
+	});
+	const target = { id: "claude-test", provider: "p", contextWindow: 200_000, maxTokens: 4_000 } as Model<Api>;
+	// Half tool output, which a prune takes and which alone brings the estimate below every lowered budget of scale 1.
+	const rounds = Array.from({ length: 20 }, (_, i) => [
+		assistant(`turn ${i} ${"w".repeat(2_700 / 0.28)}`, `c${i}`),
+		result(`c${i}`, "x".repeat(2_700 / 0.28)),
+	]);
+	const messages = [user("goal"), ...rounds.flat(), user("next"), assistant("on it")];
+	const options = { state: engine.state(1 as ConversationId), required: 0, now: 1, cacheCold: false };
+	const { view, check, limit } = engine.build(context(messages), messages, target, options);
+	assert.ok(check.fits, `${check.tokens} of ${limit}`);
+	assert.ok(view.tokens.assistant > 15_000, String(view.tokens.assistant));
 });

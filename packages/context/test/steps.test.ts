@@ -601,3 +601,87 @@ it("releases nothing when the finished steps alone get below the fallback limit"
 	assert.deepEqual(steps(added), ["step-replace 18-19"]);
 	assert.ok(view.tokens.total > 0.75 * 380_000 && view.tokens.total < 0.95 * 380_000, String(view.tokens.total));
 });
+
+describe("unfinished work between a finished step and the furthest open one", () => {
+	/** A as reported, B and C open, then more work: one round per request. `between` comes after A. */
+	function run(reported: WorkStep["state"], replaced: boolean, reopened: boolean, between: Message[] = []) {
+		const messages = [
+			user("goal"),
+			...round("a", 10_000),
+			...between,
+			...round("b", 100_000),
+			...round("c", 130_000),
+			...(reported === "open" && !reopened ? [] : [user("next"), ...round("t", 12_000)]),
+		];
+		const shift = between.length;
+		const chapters = [
+			card(2, 3, [step("A", reported, 2, 3)]),
+			card(4 + shift, 5 + shift, [step("B", "open", 4 + shift, 5 + shift)]),
+			card(6 + shift, 7 + shift, [step("C", "open", 6 + shift, 7 + shift)]),
+		];
+		const before = clock + 0.1;
+		if (reopened) messages.push(user("A is wrong, look again"));
+		const marks = reopened ? [{ ...mark(2, 3, "open", "user"), timestamp: clock + 0.1 }] : [];
+		const replacement = {
+			kind: "replacement",
+			trigger: "step-replace",
+			id: "r",
+			timestamp: before,
+			fromEntryId: "2",
+			toEntryId: "3",
+			chapterIds: ["chapter-2"],
+			snapshotEntryId: "9",
+			tokensBefore: 1,
+			tokensAfter: 0,
+		} as unknown as ReplacementCut;
+		let cuts: CutRecord[] = replaced ? [replacement] : [];
+		const added: string[] = [];
+		let sent = "";
+		for (let k = 0; k < 14; k++) {
+			messages.push(...round(`u${k}`, 11_000));
+			const scope = { ...loadScope(contextOf(messages), messages, claude, resolveConfig(), false), chapters, marks };
+			const next = advance({ ...scope, cuts }, clock + 0.2);
+			cuts = [...cuts, ...next.added];
+			added.push(...steps(next.added));
+			sent = textOf(render(messages, next.view));
+		}
+		return { added, sent };
+	}
+	for (const [name, reported, replaced, reopened] of [
+		["replaced and reopened", "completed", true, true],
+		["replaced", "completed", true, false],
+		["finished and shown", "completed", false, false],
+		["open and reopened", "open", false, true],
+	] as const)
+		it(`leaves before the current investigation and before a handoff: A ${name}`, () => {
+			const { added, sent } = run(reported, replaced, reopened);
+			assert.ok(!added.some((cut) => cut.includes("handoff") || cut === "fallback-cut"), String(added));
+			assert.ok(added.includes("step-release 4-5"), String(added));
+			// The furthest open step and everything after it stay.
+			for (const id of ["c", "t", "u0", "u13"]) assert.ok(sent.includes(`work on ${id} `), id);
+			assert.doesNotMatch(sent, /work on b /);
+		});
+
+	for (const [name, between] of [
+		["one request", [] as Message[]],
+		["a request between A and B", [user("and now B")]],
+	] as const)
+		it(`leaves the furthest open step when no step was ever finished: ${name}`, () => {
+			const { added, sent } = run("open", false, false, [...between]);
+			assert.ok(!added.some((cut) => cut.includes("handoff") || cut === "fallback-cut"), String(added));
+			assert.deepEqual(
+				added.map((cut) => cut.split(" ")[0]),
+				["step-release", "step-release"],
+			);
+			assert.doesNotMatch(sent, /work on [ab] /);
+			for (const id of ["c", "u0", "u13"]) assert.ok(sent.includes(`work on ${id} `), id);
+		});
+
+	it("takes the outer of two open steps that reach equally far", () => {
+		const { entries } = scopeOf([user("goal"), ...round("a", 1), ...round("b", 1), ...round("c", 1)], claude, []);
+		const chapters = [
+			card(2, 7, [step("A", "completed", 2, 3), step("part", "open", 6, 7), step("task", "open", 4, 7)]),
+		];
+		assert.equal(entries[stepState(entries, chapters, []).currentFrom]?.id, "4");
+	});
+});

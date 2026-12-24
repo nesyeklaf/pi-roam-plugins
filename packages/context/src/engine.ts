@@ -65,12 +65,13 @@ type ModelInfo = Pick<Model<Api>, "id" | "provider" | "contextWindow">;
 /** The tail a forced pass keeps, longest first, as shares of its lowered budget. */
 const TAIL_SHARES = [0.7, 0.55, 0.4, 0.3, 0.2, 0.1];
 /**
- * The passes, in order: each tail share, then the shortest tail with the lowered budget lowered again. The text of a
- * handoff is sized by that budget, and beside large instructions it can be what does not fit.
+ * The passes, in order: each tail share, then a few of them again with the lowered budget lowered further. The text of a
+ * handoff is sized by that budget, and beside large instructions it can be what does not fit. Passes that only prune do
+ * not differ by tail, so the lowered budgets try long tails too.
  */
 const FORCED_PASSES = [
 	...TAIL_SHARES.map((tailShare) => ({ tailShare, scale: 1 })),
-	...[0.5, 0.25].map((scale) => ({ tailShare: 0.1, scale })),
+	...[0.5, 0.25].flatMap((scale) => [0.7, 0.4, 0.1].map((tailShare) => ({ tailShare, scale }))),
 ];
 /** What the hook API carries beyond its v1 type: it is the task runtime. */
 type Runtime = HookApi & { readonly settings?: { readonly stream?: OutputOptions } };
