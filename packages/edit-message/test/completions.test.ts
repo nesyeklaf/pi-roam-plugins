@@ -110,6 +110,10 @@ it(
 			const start = Date.now();
 			while (!(await browser.evaluate(`!!${choice}`))) {
 				if (Date.now() - start > 15000) {
+					const ancestry = await browser.evaluate(
+						`(() => {const a=[];for(let el=${field};el;el=el.parentElement){a.push([el.tagName,el.getAttributeNames().filter(x=>x.startsWith('data-')),el.className,el.hidden,el.getAttribute('style'),getComputedStyle(el).display]);}return a;})()`,
+					);
+					console.log("Edit field ancestors", JSON.stringify(ancestry));
 					assert.fail(
 						JSON.stringify(
 							await browser.evaluate(

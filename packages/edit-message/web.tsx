@@ -31,6 +31,16 @@ function Pencils({ session, conversation }: Source) {
 	const [editing, setEditing] = useState<Preview>();
 	const [warning, setWarning] = useState<"uncertain" | "conflict">();
 	const [dock, setDock] = useState<HTMLElement | null>(null);
+	// Hide only this specific panel. A :has() rule can also match ancestor panels
+	// when Roam portals suggestion controls into a different part of the dock.
+	useLayoutEffect(() => {
+		const panel = marker.current?.closest<HTMLElement>("[data-composer]");
+		if (!editing || !dock || !panel) return;
+		panel.dataset.editSource = "";
+		return () => {
+			delete panel.dataset.editSource;
+		};
+	}, [editing, dock]);
 	const [rows, setRows] = useState<HTMLElement[]>([]);
 
 	async function preview(entry: number) {
@@ -104,7 +114,7 @@ function Pencils({ session, conversation }: Source) {
 	}, [ready, conversation]);
 	return (
 		<>
-			<span hidden ref={marker} data-edit-source={editing && dock ? "" : undefined} />
+			<span hidden ref={marker} />
 			{opening.error && <span role="alert">{opening.error}</span>}
 			{ready &&
 				dock &&
