@@ -1,5 +1,5 @@
 /* The original composer stays mounted, with its draft and undo stack untouched. */
-[data-composer]:has([data-edit-source]) {
+[data-composer][data-edit-source] {
 	display: none;
 }
 .editor {
