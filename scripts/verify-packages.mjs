@@ -44,6 +44,7 @@ try {
 			"CHANGELOG.md",
 			"LICENSE",
 			...readdirSync(dir).filter((f) => /\.(tsx?|css)$/.test(f)),
+			...(pkg.files.includes("src") ? readdirSync(`${dir}/src`).map((f) => `src/${f}`) : []),
 		];
 		if (pkg.files.includes("assets/screenshot.png")) expected.push("assets/screenshot.png");
 		assert.deepEqual(

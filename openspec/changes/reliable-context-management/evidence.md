@@ -1,6 +1,6 @@
 # Evidence
 
-What was run, and what it does not prove. Commands run in `packages/pi-context` on Windows with Node 26.15.1.
+What was run, and what it does not prove. Commands run in `packages/context` on Windows with Node 26.15.1.
 
 ## Builds
 
@@ -39,7 +39,7 @@ Node 26.15.1, at `cd4c563`; later commits change the version number, the changel
 | npm 1.11.0 | clean | 226 of 226 | 8 of 8 (`npm run test:page`) |
 | `main-d4b13774a159-dismiss-56214fbf091f` | not run | 226 of 226 | 5 of 5 (`scripts/active-pages.mjs`) |
 
-This includes the cancellation tests from 1.4 and the compaction tests on both builds. Installing `packages/pi-context` through the Plugins page works on an isolated test server of the active build.
+This includes the cancellation tests from 1.4 and the compaction tests on both builds. Installing `packages/context` through the Plugins page works on an isolated test server of the active build.
 
 One unexplained failure: during development, "no longer lists a step replacement once its step is reopened" failed once in a full run while other agents edited the folder that the test copies. The message was not kept. It did not return in 48 runs of that file under load or in any full run since.
 

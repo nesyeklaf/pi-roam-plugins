@@ -35,11 +35,11 @@ export function sandbox(prefix, { host, ref }) {
 		} catch {
 			copy();
 		}
-		run("git", ["archive", "-o", join(dir, "new.tar"), ref, "packages/pi-context"], repository);
+		run("git", ["archive", "-o", join(dir, "new.tar"), ref, "packages/context"], repository);
 		mkdirSync(join(dir, "export"));
 		// Relative names only: GNU tar reads "C:" as a remote host.
 		run("tar", ["-xf", "../new.tar"], join(dir, "export"));
-		cpSync(join(dir, "export", "packages", "pi-context"), join(dir, "new"), { recursive: true });
+		cpSync(join(dir, "export", "packages", "context"), join(dir, "new"), { recursive: true });
 		writeFileSync(join(dir, "package.json"), '{"type":"module"}');
 		const roam = JSON.parse(readFileSync(join(dir, "node_modules/@earendil-works/pi-roam/package.json"), "utf8"));
 		const build = join(from, "build-info.json");

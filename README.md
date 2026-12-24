@@ -1,6 +1,6 @@
 # Pi Roam Plugins
 
-Three independent plugins for [Pi Roam](https://docs.earendil.com/pi/latest/roam). Install only the ones you want. These are not Pi CLI extensions.
+Four independent plugins for [Pi Roam](https://docs.earendil.com/pi/latest/roam). Install only the ones you want. These are not Pi CLI extensions.
 
 Already using the old folder layout? Follow the [migration guide](https://github.com/nesyeklaf/pi-roam-plugins/blob/main/docs/migration.md) before updating.
 
@@ -28,9 +28,15 @@ Copy a link from the Coding sidebar **without opening the session**. The link do
 
 <a href="https://github.com/nesyeklaf/pi-roam-plugins/tree/main/packages/session-link"><img width="320" alt="Copy session link in a session’s Coding sidebar menu" src="https://raw.githubusercontent.com/nesyeklaf/pi-roam-plugins/main/packages/session-link/assets/screenshot.png"></a>
 
+## [Pi Context](https://github.com/nesyeklaf/pi-roam-plugins/tree/main/packages/context)
+
+Keep long sessions within the context window. Old tool output and finished work get shorter in each request, while the saved conversation stays unchanged. Its historian makes **additional model calls** that use your provider quota. Not yet published to npm.
+
+<a href="https://github.com/nesyeklaf/pi-roam-plugins/tree/main/packages/context"><img width="320" alt="The Pi Context side pane with a standing rule, historian usage and cuts" src="https://raw.githubusercontent.com/nesyeklaf/pi-roam-plugins/main/packages/context/assets/screenshot.png"></a>
+
 ## Install
 
-Tested with Pi Roam 1.11.0. All three packages target `^1.11.0`. Run the commands as a Pi owner with Pi Roam running. Choose one source per plugin. If you use `david.edit-message`, [disable it first](https://github.com/nesyeklaf/pi-roam-plugins/tree/main/packages/edit-message#switching-from-davidedit-message) to avoid two pencil actions.
+Tested with Pi Roam 1.11.0. All packages target `^1.11.0`. Run the commands as a Pi owner with Pi Roam running. Choose one source per plugin. If you use `david.edit-message`, [disable it first](https://github.com/nesyeklaf/pi-roam-plugins/tree/main/packages/edit-message#switching-from-davidedit-message) to avoid two pencil actions.
 
 ### npm (recommended)
 
@@ -40,6 +46,12 @@ Run one command per plugin. No checkout is required.
 pi-roam plugin install npm:@nesyeklaf/pi-roam-fork
 pi-roam plugin install npm:@nesyeklaf/pi-roam-edit-message
 pi-roam plugin install npm:@nesyeklaf/pi-roam-session-link
+```
+
+Pi Context is not on npm yet. Install it from a local checkout. After its first release:
+
+```sh
+pi-roam plugin install npm:@nesyeklaf/pi-roam-context
 ```
 
 ### Local checkout
@@ -55,6 +67,7 @@ From the repository root, run only the lines you need. Keep the checkout in plac
 pi-roam plugin install ./packages/fork
 pi-roam plugin install ./packages/edit-message
 pi-roam plugin install ./packages/session-link
+pi-roam plugin install ./packages/context
 ```
 
 ## Updates
@@ -78,4 +91,4 @@ npm run verify:packages
 
 ## Credits and license
 
-Fork from here adapts [David Gasquez’s Duplicate Session](https://github.com/davidgasquez/dotfiles/tree/a8b052b9e5728ee83f5f143e302048e433b98649/modules/agents/pi-roam/plugins/duplicate-session). Edit Message adapts [David Gasquez’s Edit Message](https://github.com/davidgasquez/dotfiles/tree/0374c64bf7b6ba85344e46a53b08052a5b47ae10/modules/agents/pi-roam/plugins/edit-message). Copy session link is by nesyeklaf. [MIT license](https://github.com/nesyeklaf/pi-roam-plugins/blob/main/LICENSE).
+Fork from here adapts [David Gasquez’s Duplicate Session](https://github.com/davidgasquez/dotfiles/tree/a8b052b9e5728ee83f5f143e302048e433b98649/modules/agents/pi-roam/plugins/duplicate-session). Edit Message adapts [David Gasquez’s Edit Message](https://github.com/davidgasquez/dotfiles/tree/0374c64bf7b6ba85344e46a53b08052a5b47ae10/modules/agents/pi-roam/plugins/edit-message). Copy session link is by nesyeklaf. Pi Context ports nesyeklaf's [CLI extension](https://github.com/nesyeklaf/pi-context/tree/98942ed). [MIT license](https://github.com/nesyeklaf/pi-roam-plugins/blob/main/LICENSE).

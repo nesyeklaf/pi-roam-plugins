@@ -1,8 +1,34 @@
 # Pi Context
 
-Native Roam port of [nesyeklaf/pi-context v2.1](https://github.com/nesyeklaf/pi-context/tree/98942ed). The worker projects a shorter request before inference. It never rewrites the transcript or uses Pi's handoff tool. Disable the plugin to return to the native view. Roam's own `pi.context` can stay on.
+Keeps long Pi Roam sessions within the model's context window. Pi Context shortens old tool output and finished work in each request, keeps your standing rules visible and leaves the saved conversation unchanged. You can undo every cut.
 
-## Use
+<a href="https://github.com/nesyeklaf/pi-roam-plugins/tree/main/packages/context"><img width="360" alt="The Pi Context side pane with a standing rule, historian usage and cuts in a synthetic session" src="https://raw.githubusercontent.com/nesyeklaf/pi-roam-plugins/main/packages/context/assets/screenshot.png"></a>
+
+**The historian makes additional model calls that use your provider quota.** It is on by default and starts at 50% of the working budget. See [Historian](#historian) to turn it off.
+
+## Install
+
+From the repository root:
+
+```sh
+pi-roam plugin install ./packages/context
+```
+
+Not yet published to npm. After the first release:
+
+```sh
+pi-roam plugin install npm:@nesyeklaf/pi-roam-context
+```
+
+## Updates
+
+For local sources, update the checkout and run `pi-roam apply`. For npm sources, use `pi-roam plugin update npm:@nesyeklaf/pi-roam-context`. To go back to 0.1.0, see [Return to an earlier version](#return-to-an-earlier-version).
+
+## Compatibility
+
+Requires Pi Roam 1.11.0 or a compatible 1.x release. Tested with 1.11.0 and Node 26.15.1. Roam's own `pi.context` plugin can stay on. The original CLI extension and its sessions are not imported.
+
+## Usage
 
 - Open **+ → Pi Context** in the session side area (Editor). Refresh for the latest estimate, model, usage split, calibration, standing rules, chapter and notebook counts, archived chapters, cuts and newest 50 hidden IDs. **Undo** restores one cut on the next request. Automatic cuts pause after undo until 10% growth or 95% pressure. The pane replaces the CLI `/context` and `/context undo` commands. Roam's built-in figures can differ from this request estimate.
 - Under **Settings → Agent tools → Pi Context**, enable or disable individual tools per place. These switches do not disable the automatic worker projection. To turn that off use **Plugins → Pi Context**.
@@ -107,6 +133,33 @@ Before you switch:
 
 0.1.0 again has no size check before sending, forgets the historian's failure pause on restart and loses the notebook at its next compaction.
 
+## Permissions and privacy
+
+- The main request and the historian's requests go to model providers you have set up. The historian sends older messages and tool output of the conversation to the session's provider.
+- Chapters, notes, rules and cuts are stored in the session. The plugin does not delete or rewrite the original entries.
+- People who may edit the session can change rules and undo cuts in the side pane. Others see it read-only. Agents cannot change the historian's model list.
+- `history_search` and `history_read` cover only the calling conversation's branch. They can return tool inputs, outputs and expanded mentions.
+
+## Limits
+
+- Tests use scripted providers. One real session with a Claude model saved 14 chapters. A saved chapter replacing originals in a real request has not been observed yet.
+- A step that is wrongly reported as finished, and that nobody contradicts, is shortened. Its original stays available.
+- Pi Context cannot check whether a rule has the same meaning as the message it cites. Compare it with the excerpt in the side pane.
+- A very long turn with one late report of an open step, and no chapters yet, can cause a large cut.
+- With small context windows and large instructions, even the smallest request may not fit. Pi Context then stops and shows the reason.
+
+## Development
+
+From a [source checkout](https://github.com/nesyeklaf/pi-roam-plugins), run from the repository root:
+
+```sh
+npm ci --ignore-scripts
+npm run check --workspace @nesyeklaf/pi-roam-context
+npm test --workspace @nesyeklaf/pi-roam-context
+```
+
+The tests use a scripted provider and need no credentials. Run the commands below in `packages/context`.
+
 To repeat the version change in a test harness with a scripted provider, give the script a copy of the 0.1.0 source. It runs the committed `HEAD` (or `--ref`); `--host` selects an installed Pi Roam build.
 
 ```sh
@@ -119,6 +172,12 @@ node scripts/version-change.mjs <0.1.0-source> [--host <build directory>] [--ref
 node scripts/long-session.mjs <claude|gpt>-<working|disabled|failing> [--host <build directory>] [--ref <git ref>]
 ```
 
-## Install and develop
+[Contributing](https://github.com/nesyeklaf/pi-roam-plugins/blob/main/CONTRIBUTING.md) · [Security](https://github.com/nesyeklaf/pi-roam-plugins/blob/main/SECURITY.md)
 
-Install this directory as a local plugin source in Pi Roam. No runtime npm dependencies beyond Roam's own APIs. Tested on Pi Roam 1.11.0 (npm and build `main-d4b13774a159-dismiss-56214fbf091f`) with Node 26.15.1. For development, install the matching Roam release and dev dependencies (`npm install --ignore-scripts` where available), then `npm run check`, `npm test` and `npm run test:page`. The harness uses a faux provider; it does not require credentials. Apply source changes through Plugins. The original CLI extension and existing sessions are not imported.
+## Credits
+
+Pi Roam port of [nesyeklaf/pi-context v2.1](https://github.com/nesyeklaf/pi-context/tree/98942ed) by nesyeklaf.
+
+## License
+
+[MIT](https://github.com/nesyeklaf/pi-roam-plugins/blob/main/packages/context/LICENSE).

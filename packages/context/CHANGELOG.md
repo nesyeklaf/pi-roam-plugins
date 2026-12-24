@@ -9,7 +9,7 @@
 - `history_read` returns long outputs completely in pages of at most 15,000 characters.
 - Notes survive Pi Roam's own compaction.
 
-See [Return to an earlier version](README.md#return-to-an-earlier-version) before you go back to 0.1.0.
+See [Return to an earlier version](https://github.com/nesyeklaf/pi-roam-plugins/blob/main/packages/context/README.md#return-to-an-earlier-version) before you go back to 0.1.0.
 
 ## [0.1.0]
 

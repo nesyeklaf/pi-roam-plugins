@@ -1,6 +1,6 @@
 # Tasks
 
-Paths such as `src/`, `test/`, `worker.ts` and `README.md` are relative to `packages/pi-context/`. The development dependency is Pi Roam 1.11.0, the baseline of this repository. The working copy contains partial 0.2.0 changes. Checked items identify existing artifacts, not release acceptance. Verify existing work before replacing it. Keep private session logs out of the repository.
+Paths such as `src/`, `test/`, `worker.ts` and `README.md` are relative to `packages/context/`. The development dependency is Pi Roam 1.11.0, the baseline of this repository. The working copy contains partial 0.2.0 changes. Checked items identify existing artifacts, not release acceptance. Verify existing work before replacing it. Keep private session logs out of the repository.
 
 ## 1. P0: Establish the baseline and prove cancellation
 
