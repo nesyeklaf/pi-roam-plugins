@@ -3,6 +3,7 @@ import { ConversationKey } from "@earendil-works/pi-roam/v1/harness";
 import { contextPlugin } from "./plugin.ts";
 import type { HistorianBudget, HistorianEvent } from "./src/diagnostics.ts";
 import type { TokenBreakdown } from "./src/types.ts";
+export type Warning = "config-invalid" | "diagnostics-unsaved" | "historian-unavailable";
 /** Why Pi Context ended a request without sending it. */
 export type StopReason =
 	| "too-large"
@@ -10,6 +11,7 @@ export type StopReason =
 	| "history-changed"
 	| "summary-failed"
 	| "overflow"
+	| "prompt-too-large"
 	/** Nothing was held back: the model tried to add a standing rule to a full list. */
 	| "rules-full";
 /** A transcript entry without a model message: the person sees it, no model request and no history search holds it. */
@@ -39,7 +41,8 @@ export type Status = {
 	/** Chapters that requests only name in the index, with the entries they cover. */
 	archived?: { id: string; from: string; to: string }[] | undefined;
 	running: boolean;
-	warning: string;
+	/** Empty without one; the pane words each. */
+	warning: "" | Warning;
 	/** Sanitized metadata only: no prompts, answers or provider errors. */
 	historian?: {
 		events: readonly HistorianEvent[];
@@ -53,7 +56,14 @@ export type Status = {
 	};
 };
 /** A standing rule. `sourceEntryId` is the user message the model cited; a rule typed in the pane may have none. */
-export type Rule = { id: string; text: string; author: "user" | "model"; sourceEntryId?: string | undefined };
+export type Rule = {
+	id: string;
+	text: string;
+	author: "user" | "model";
+	sourceEntryId?: string | undefined;
+	/** The cited message around the quote, at most 200 characters with "…" at cuts. Only on model rules. */
+	excerpt?: string | undefined;
+};
 /** The current rules in display order, and their size in tokens against the limit. */
 export type Rules = { rules: Rule[]; used: number; limit: number };
 /** `gone`: the rule was removed or replaced meanwhile. */

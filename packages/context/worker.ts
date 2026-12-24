@@ -23,6 +23,7 @@ import { contextPlugin } from "./plugin.ts";
 import { withStoredModels } from "./settings-worker.ts";
 import { Engine } from "./src/engine.ts";
 import { history } from "./src/log.ts";
+import { cueSection } from "./src/rules.ts";
 import { formatSearchResult, historyRead, historySearch } from "./src/tools.ts";
 
 const count = (max = 1e9) => opt(int({ min: 1, max }));
@@ -139,6 +140,7 @@ export default defineFacet((host, self) => {
 		part.contribute(HarnessPlugins, [
 			defineExtension({
 				name: contextPlugin.id("projection"),
+				sections: [cueSection],
 				hooks: [
 					hook(GenerationTask, {
 						beforeRequest: ({ messages }, api, ctx) => active.prepare(messages, api, ctx),

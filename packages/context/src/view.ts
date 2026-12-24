@@ -6,6 +6,7 @@ import { artifacts, bind } from "./log.ts";
 import * as policy from "./policy.ts";
 import { buildPruneCut, entryTokens, findTailStart, planToolPrune, projectEntries } from "./prune.ts";
 import { collectFileActivity } from "./read.ts";
+import { placeRules, renderRules } from "./rules.ts";
 import { covered, hiddenBy, runs, type Span, stepState } from "./steps.ts";
 import type { ContextConfig, CutRecord, HandoffCut, LogEntry, ReplacementCut } from "./types.ts";
 import { PI_CONTEXT_TOOLS, PI_CONTEXT_SCHEMA_VERSION as version } from "./types.ts";
@@ -24,8 +25,11 @@ export function loadScope(
 	cwd?: string,
 ) {
 	const maxContext = policy.resolveMaxContext(config, modelFamily(model), model.contextWindow);
+	const found = artifacts(view.entries, view.head?.id);
 	return {
-		...artifacts(view.entries, view.head?.id),
+		...found,
+		/** The cuts that have a record: any other one in a later `cuts` is new. */
+		recorded: new Set(found.cuts.map((cut) => cut.id)),
 		...bind(view, messages),
 		maxContext,
 		/** The working budget of the model. A forced pass lowers `maxContext`, never this. */
@@ -72,13 +76,20 @@ export function project(scope: ReturnType<typeof loadScope>) {
 	const sum = (...kinds: LogEntry["kind"][]): number =>
 		shown.reduce((total, entry) => total + (kinds.includes(entry.kind) ? entryTokens(entry, cal) : 0), 0);
 	const system = policy.estimateTokens(overheadChars, cal);
-	const inserted = [handoff?.handoffText, ...[...inserts.values()].map(({ text }) => text)];
+	const rebuiltAt = cuts.some(({ id }) => !scope.recorded.has(id)) ? Number.POSITIVE_INFINITY : scope.rebuiltAt;
+	const visible = shown.flatMap(({ kind, id }) => (kind === "tool-result" ? [] : [Number.parseInt(id, 10)]));
+	const placed = placeRules(scope.lists, rebuiltAt, visible);
+	const inserted = [
+		handoff?.handoffText,
+		...[...inserts.values()].map(({ text }) => text),
+		...[...placed.values()].map(({ rules }) => renderRules(rules)),
+	];
 	const other =
 		inserted.reduce((total, text) => total + policy.estimateTokens(text?.length ?? 0, cal), 0) +
 		sum("other", "custom");
 	const parts = { system, user: sum("user"), assistant: sum("assistant"), toolResults: sum("tool-result"), other };
 	const total = Object.values(parts).reduce((a, b) => a + b);
-	return { ...scope, handoff, pruned, gone, inserts, start, raw, shown, tokens: { ...parts, total } };
+	return { ...scope, handoff, pruned, gone, inserts, placed, start, raw, shown, tokens: { ...parts, total } };
 }
 
 /** Below the fallback limit, replacing steps has to save this share of the budget: each pass rewrites the cache. */
@@ -240,8 +251,14 @@ export function advance(scope: ReturnType<typeof loadScope>, now: number) {
 	}
 	return { view, added };
 }
-export function render(messages: readonly Message[], { order, raw, shown, handoff, inserts }: View): Message[] {
+export function render(messages: readonly Message[], { order, raw, shown, handoff, inserts, placed }: View): Message[] {
 	const output: Message[] = [];
+	const lists = new Map(placed);
+	const list = (before: number) => {
+		const record = lists.get(before);
+		lists.delete(before);
+		if (record) output.push({ role: "user", timestamp: record.timestamp, content: renderRules(record.rules) });
+	};
 	let inserted = false;
 	// Calls the view dropped. Their results must go too, also synthetic errors that have no log entry.
 	const orphaned = new Set<string>();
@@ -267,6 +284,7 @@ export function render(messages: readonly Message[], { order, raw, shown, handof
 		}
 		const entry = visible.get(id);
 		if (!entry) return;
+		if (message.role !== "toolResult") list(Number.parseInt(id, 10));
 		if (message.role !== "toolResult" || !entry.changed) {
 			output.push(message);
 			return;
@@ -274,5 +292,6 @@ export function render(messages: readonly Message[], { order, raw, shown, handof
 		const images = entry.imageCount ? message.content.filter((b) => b.type === "image") : [];
 		output.push({ ...message, content: [{ type: "text", text: entry.text }, ...images] });
 	});
+	list(Number.POSITIVE_INFINITY);
 	return output;
 }

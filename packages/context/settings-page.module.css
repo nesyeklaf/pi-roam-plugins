@@ -1,0 +1,19 @@
+/*
+ * The things rows cut a label and their end off, and give a long label 70% of the row. A model id must stay whole and
+ * leave room for the buttons on a phone: it wraps, at half the list's width at most.
+ */
+.list {
+	container-type: inline-size;
+}
+.name {
+	display: inline-block;
+	max-inline-size: 50cqi;
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+.controls {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: flex-end;
+	min-inline-size: 0;
+}

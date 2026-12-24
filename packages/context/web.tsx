@@ -36,6 +36,7 @@ import css from "./pane.module.css";
 import { contextPlugin } from "./plugin.ts";
 import { HistorianModels, settingsMessages } from "./settings-page.tsx";
 import { UNTRUSTED_RETRY_AT } from "./src/diagnostics.ts";
+import type { CutRecord } from "./src/types.ts";
 
 const messages = contextPlugin.messages({
 	en: {
@@ -45,6 +46,13 @@ const messages = contextPlugin.messages({
 		search: "Search raw history",
 		read: "Read original entries",
 		notebook: "Read and write notebook",
+		notebookSize: "Notebook size",
+		"cut_cold-prune": "Old tool output shortened after a pause",
+		"cut_warm-prune": "Old tool output shortened",
+		"cut_swap-handoff": "Older work replaced by summaries",
+		"cut_fallback-cut": "Older work cut out",
+		"cut_step-replace": "Finished step replaced",
+		"cut_step-release": "Step shortened",
 		inspect: "Inspect context",
 		undo: "Undo",
 		refresh: "Refresh",
@@ -73,11 +81,14 @@ const messages = contextPlugin.messages({
 		archivedLine: (id: string, from: string, to: string) => `${id} · entries ${from}–${to}`,
 		rules: "Standing rules",
 		rulesNote: "Sent with every request. The model adds rules from your messages; you can change them here.",
+		rulesNoteRead:
+			"Sent with every request. The model adds rules from messages; people who may configure the session can change them.",
 		rulesSize: (used: string, limit: string) => `Size: ${used} of ${limit} tokens`,
 		noRules: "No rules yet.",
-		byUser: "You",
+		byUser: "Added by a person",
 		byModel: "Model",
 		source: (entry: string) => `Source: entry ${entry}`,
+		cited: "Cited message",
 		newRule: "New rule",
 		addRule: "Add rule",
 		ruleText: "Rule text",
@@ -126,6 +137,12 @@ const messages = contextPlugin.messages({
 		error_truncated: "Answer cut off",
 		error_validation: "Unusable answer",
 		error_storage: "Save failed",
+		"stop_prompt-too-large":
+			"Pi Context did not send this request: the instructions, tool descriptions and standing rules alone are over the model's limit, so a shorter message would not help. Use a model with a larger context window, turn off tools, or remove standing rules.",
+		"warning_config-invalid":
+			"pi-context.json is unreadable or invalid: the historian is off until you fix it and reload.",
+		"warning_diagnostics-unsaved": "Historian diagnostics could not be saved.",
+		"warning_historian-unavailable": "Historian unavailable; the fallback remains enabled.",
 		"stop_too-large":
 			"Pi Context did not send this request: it is too large for the model, even after shortening. Save large text as a file so it can be read in parts, then send a shorter message.",
 		stop_unverifiable:
@@ -139,11 +156,18 @@ const messages = contextPlugin.messages({
 	},
 	de: {
 		title: "Pi Context",
-		note: "Gekürzte Tool-Ausgaben nachlesen und Notizen zum Gespräch führen. Diese Schalter steuern die Tools, nicht die automatische Kontextverwaltung.",
+		note: "Gekürzte Tool-Ausgaben nachlesen und Notizen zur Unterhaltung führen. Diese Schalter steuern die Tools, nicht die automatische Kontextverwaltung.",
 		hidden: "Hier und darunter sind die Pi-Context-Tools deaktiviert.",
 		search: "Verlauf durchsuchen",
 		read: "Originaleinträge lesen",
 		notebook: "Notizbuch lesen und schreiben",
+		notebookSize: "Größe des Notizbuchs",
+		"cut_cold-prune": "Alte Tool-Ausgaben nach einer Pause gekürzt",
+		"cut_warm-prune": "Alte Tool-Ausgaben gekürzt",
+		"cut_swap-handoff": "Ältere Arbeit durch Zusammenfassungen ersetzt",
+		"cut_fallback-cut": "Ältere Arbeit entfernt",
+		"cut_step-replace": "Abgeschlossenen Schritt ersetzt",
+		"cut_step-release": "Schritt gekürzt",
 		inspect: "Kontext prüfen",
 		undo: "Rückgängig",
 		refresh: "Aktualisieren",
@@ -164,7 +188,7 @@ const messages = contextPlugin.messages({
 		historian: "Historian",
 		attempts: "Aufrufe",
 		charged: "Gemeldeter Verbrauch",
-		chargedNote: "Summen für dieses Gespräch. Aufrufe ohne gemeldeten Verbrauch zählen keine Tokens.",
+		chargedNote: "Summen für diese Unterhaltung. Aufrufe ohne gemeldeten Verbrauch zählen keine Tokens.",
 		"replaced_step-replace": (from: string, to: string) =>
 			`Einträge ${from}–${to} durch ihre Zusammenfassung ersetzt`,
 		"replaced_step-release": (from: string, to: string) =>
@@ -174,11 +198,14 @@ const messages = contextPlugin.messages({
 		rules: "Feste Regeln",
 		rulesNote:
 			"Werden mit jeder Anfrage gesendet. Das Modell legt Regeln aus deinen Nachrichten an; hier kannst du sie ändern.",
+		rulesNoteRead:
+			"Werden mit jeder Anfrage gesendet. Das Modell legt Regeln aus Nachrichten an; ändern kann sie, wer die Sitzung konfigurieren darf.",
 		rulesSize: (used: string, limit: string) => `Größe: ${used} von ${limit} Tokens`,
 		noRules: "Noch keine Regeln.",
-		byUser: "Du",
+		byUser: "Von einer Person",
 		byModel: "Modell",
 		source: (entry: string) => `Quelle: Eintrag ${entry}`,
+		cited: "Zitierte Nachricht",
 		newRule: "Neue Regel",
 		addRule: "Regel hinzufügen",
 		ruleText: "Regeltext",
@@ -229,6 +256,12 @@ const messages = contextPlugin.messages({
 		error_truncated: "Antwort abgeschnitten",
 		error_validation: "Antwort unbrauchbar",
 		error_storage: "Speichern fehlgeschlagen",
+		"stop_prompt-too-large":
+			"Pi Context hat diese Anfrage nicht gesendet: Anweisungen, Tool-Beschreibungen und feste Regeln allein überschreiten die Grenze des Modells, eine kürzere Nachricht hilft daher nicht. Nimm ein Modell mit größerem Kontextfenster, schalte Tools ab oder entferne feste Regeln.",
+		"warning_config-invalid":
+			"pi-context.json ist nicht lesbar oder ungültig: Der Historian ist aus, bis du die Datei korrigierst und neu lädst.",
+		"warning_diagnostics-unsaved": "Die Diagnosedaten des Historians konnten nicht gespeichert werden.",
+		"warning_historian-unavailable": "Der Historian ist nicht verfügbar; der Rückfall bleibt aktiv.",
 		"stop_too-large":
 			"Pi Context hat die Anfrage nicht gesendet: Sie ist auch gekürzt zu groß für das Modell. Speichere große Texte als Datei, damit sie in Teilen gelesen werden können, und sende eine kürzere Nachricht.",
 		stop_unverifiable:
@@ -271,15 +304,17 @@ function StandingRules({
 	conversation: ConversationKey;
 	revision: number;
 }) {
-	const { t } = useMessages(messages);
+	const { t, locale } = useMessages(messages);
 	const { overlap, run, pending, error } = useAction(api);
 	const [data, set] = useState<Rules>();
-	const [rejected, reject] = useState<RuleRejection>();
+	// `at` is the field that was submitted: a rule's id, or "" for the new rule.
+	const [rejected, reject] = useState<{ why: RuleRejection; at: string }>();
 	const [added, setAdded] = useState("");
 	const [editing, setEditing] = useState<Pick<Rule, "id" | "text">>();
 	useEffect(() => {
 		let alive = true;
 		void revision;
+		reject(undefined);
 		void overlap((ctx) => api.rules({ conversation }, ctx)).then((r) => {
 			if (alive && r.kind === "done") set(r.value as Rules);
 		});
@@ -288,24 +323,27 @@ function StandingRules({
 		};
 	}, [api, conversation, revision, overlap]);
 	// True once saved, so that a rejected text stays in its field.
-	const change = async (call: (ctx: Context) => Promise<unknown>) => {
+	const change = async (at: string, call: (ctx: Context) => Promise<unknown>) => {
 		reject(undefined);
 		const r = await run(call);
 		if (r.kind !== "done") return false;
 		const next = r.value as RuleChange;
 		set(next);
-		reject(next.rejected);
+		reject(next.rejected && { why: next.rejected, at });
 		return !next.rejected;
 	};
 	if (!data) return error ? <ErrorLine text={error} /> : null;
-	const n = (v: number) => v.toLocaleString();
+	const n = (v: number) => v.toLocaleString(locale);
+	const failure = rejected && <ErrorLine text={t(`rejected_${rejected.why}`)} />;
+	// A rule that is gone has no field left to stand under.
+	const inList = !!editing && editing.id === rejected?.at && data.rules.some((rule) => rule.id === editing.id);
 	return (
 		<section>
 			<strong>{t("rules")}</strong>
-			<small className={css.block}>{t("rulesNote")}</small>
+			<small className={css.block}>{t(edit ? "rulesNote" : "rulesNoteRead")}</small>
 			<small className={css.block}>{t("rulesSize", n(data.used), n(data.limit))}</small>
 			{error && <ErrorLine text={error} />}
-			{rejected && <ErrorLine text={t(`rejected_${rejected}`)} />}
+			{rejected?.at && !inList && failure}
 			{!data.rules.length && <p>{t("noRules")}</p>}
 			<ul>
 				{data.rules.map((rule) => (
@@ -319,6 +357,7 @@ function StandingRules({
 						) : (
 							<div className={css.rule}>{rule.text}</div>
 						)}
+						{editing?.id === rule.id && rejected?.at === rule.id && failure}
 						<small>
 							{[
 								t(rule.author === "user" ? "byUser" : "byModel"),
@@ -327,6 +366,12 @@ function StandingRules({
 								.filter(Boolean)
 								.join(" · ")}
 						</small>
+						{rule.author === "model" && rule.excerpt && (
+							<figure className={css.cited}>
+								<figcaption>{t("cited")}</figcaption>
+								<blockquote>{rule.excerpt}</blockquote>
+							</figure>
+						)}
 						{edit &&
 							(editing?.id === rule.id ? (
 								<div className={css.actions}>
@@ -335,25 +380,40 @@ function StandingRules({
 										disabled={pending || !editing.text.trim()}
 										onClick={async () => {
 											const { id, text } = editing;
-											if (await change((ctx) => edit.editRule({ conversation, id, text }, ctx)))
+											if (await change(id, (ctx) => edit.editRule({ conversation, id, text }, ctx)))
 												setEditing(undefined);
 										}}
 									>
 										{t("save")}
 									</button>
-									<button type="button" onClick={() => setEditing(undefined)}>
+									<button
+										type="button"
+										onClick={() => {
+											reject(undefined);
+											setEditing(undefined);
+										}}
+									>
 										{t("cancel")}
 									</button>
 								</div>
 							) : (
 								<div className={css.actions}>
-									<button type="button" disabled={pending} onClick={() => setEditing(rule)}>
+									<button
+										type="button"
+										disabled={pending}
+										onClick={() => {
+											reject(undefined);
+											setEditing(rule);
+										}}
+									>
 										{t("edit")}
 									</button>
 									<button
 										type="button"
 										disabled={pending}
-										onClick={() => void change((ctx) => edit.removeRule({ conversation, id: rule.id }, ctx))}
+										onClick={() =>
+											void change(rule.id, (ctx) => edit.removeRule({ conversation, id: rule.id }, ctx))
+										}
 									>
 										{t("remove")}
 									</button>
@@ -365,11 +425,12 @@ function StandingRules({
 			{edit && (
 				<>
 					<textarea aria-label={t("newRule")} value={added} onChange={(e) => setAdded(e.target.value)} />
+					{rejected?.at === "" && failure}
 					<button
 						type="button"
 						disabled={pending || !added.trim()}
 						onClick={async () => {
-							if (await change((ctx) => edit.addRule({ conversation, text: added }, ctx))) setAdded("");
+							if (await change("", (ctx) => edit.addRule({ conversation, text: added }, ctx))) setAdded("");
 						}}
 					>
 						{t("addRule")}
@@ -386,9 +447,9 @@ function StopNotice({ reason }: { reason: StopReason }) {
 }
 const StopRow = ({ entry }: EntryRendererProps<{ reason: StopReason }>) => <StopNotice reason={entry.data.reason} />;
 function Historian({ historian }: { historian: NonNullable<Status["historian"]> }) {
-	const { t } = useMessages(messages);
+	const { t, locale } = useMessages(messages);
 	const { budget, events, since, off, candidates, used } = historian;
-	const n = (v: number) => v.toLocaleString();
+	const n = (v: number) => v.toLocaleString(locale);
 	const tokens = (input?: number, output?: number) =>
 		[input !== undefined && `${n(input)} ${t("input")}`, output !== undefined && `${n(output)} ${t("output")}`]
 			.filter(Boolean)
@@ -406,12 +467,12 @@ function Historian({ historian }: { historian: NonNullable<Status["historian"]> 
 	const paused = unreadable || budget.retryAt > Date.now();
 	const reason = unreadable ? "unreadable" : budget.pausedBy;
 	const rows: [string, string][] = [
-		...(since ? [[t("since"), new Date(since).toLocaleString()] as [string, string]] : []),
+		...(since ? [[t("since"), new Date(since).toLocaleString(locale)] as [string, string]] : []),
 		[t("attempts"), n(budget.attempts)],
 		[t("charged"), tokens(budget.inputTokens, budget.outputTokens)],
 		[t("failures"), n(budget.failures)],
 		...(paused && !unreadable
-			? [[t("retryAt"), new Date(budget.retryAt).toLocaleTimeString()] as [string, string]]
+			? [[t("retryAt"), new Date(budget.retryAt).toLocaleTimeString(locale)] as [string, string]]
 			: []),
 		...(paused && reason ? [[t("pauseReason"), t(`pause_${reason}`)] as [string, string]] : []),
 		[t("candidates"), n(candidates)],
@@ -441,7 +502,7 @@ function Historian({ historian }: { historian: NonNullable<Status["historian"]> 
 							</b>
 							<small>
 								{[
-									new Date(event.at).toLocaleTimeString(),
+									new Date(event.at).toLocaleTimeString(locale),
 									event.modelKey,
 									event.attempt && `${t("attempt")} ${event.attempt}`,
 									event.durationMs !== undefined && `${(event.durationMs / 1000).toFixed(1)} s`,
@@ -458,7 +519,7 @@ function Historian({ historian }: { historian: NonNullable<Status["historian"]> 
 	);
 }
 function Report({ api, conversation }: { api: Access<typeof Inspector, "configure">; conversation: ConversationKey }) {
-	const { t } = useMessages(messages);
+	const { t, locale } = useMessages(messages);
 	const { overlap, run, pending, error } = useAction(api);
 	const [data, set] = useState<Status>();
 	const [revision, refresh] = useState(0);
@@ -476,7 +537,7 @@ function Report({ api, conversation }: { api: Access<typeof Inspector, "configur
 		const r = await run((ctx) => api.undo({ conversation, id }, ctx));
 		if (r.kind === "done") set(r.value as Status);
 	};
-	const n = (v: number) => v.toLocaleString();
+	const n = (v: number) => v.toLocaleString(locale);
 	return (
 		<div className={css.pane}>
 			<header>
@@ -522,10 +583,10 @@ function Report({ api, conversation }: { api: Access<typeof Inspector, "configur
 							</b>
 						</div>
 						<div>
-							{t("notebook")}
-							<b>{data.bytes} B</b>
+							{t("notebookSize")}
+							<b>{n(data.bytes)} B</b>
 						</div>
-						{data.warning && <p>{data.warning}</p>}
+						{data.warning && <p>{t(`warning_${data.warning}`)}</p>}
 					</section>
 					<StandingRules api={api} edit={api} conversation={conversation} revision={revision} />
 					{data.historian && <Historian historian={data.historian} />}
@@ -538,7 +599,7 @@ function Report({ api, conversation }: { api: Access<typeof Inspector, "configur
 								<span title={c.id}>
 									{(c.trigger === "step-replace" || c.trigger === "step-release") && c.from && c.to
 										? t(`replaced_${c.trigger}`, c.from, c.to)
-										: c.trigger}
+										: t(`cut_${c.trigger as CutRecord["trigger"]}`)}
 									<br />
 									{n(c.before)} → {n(c.after)}
 								</span>

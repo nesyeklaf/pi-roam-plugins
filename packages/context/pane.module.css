@@ -83,6 +83,31 @@
 }
 .actions {
 	display: flex;
+	flex-wrap: wrap;
 	gap: 8px;
 	padding-top: 4px;
+}
+.cited {
+	margin: 4px 0 0;
+	padding-left: 8px;
+	border-left: 3px solid var(--semantic-color-border-secondary);
+	font-size: smaller;
+}
+.cited blockquote {
+	margin: 0;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+/* Without these, a narrow pane breaks button labels letter by letter and clips the last button. */
+.pane section > div:has(> span[title]) {
+	flex-wrap: wrap;
+}
+.pane section > div > span[title] {
+	flex: 1 1 11em;
+}
+.pane button {
+	white-space: nowrap;
+}
+.pane ul + textarea {
+	margin-top: 12px;
 }

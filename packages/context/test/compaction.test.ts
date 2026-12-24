@@ -682,3 +682,15 @@ test("a changed historian configuration stops a backlog before the next call", {
 		engine.close();
 	}
 });
+
+test("says so when instructions and tools alone are over the limit", { timeout: 60_000 }, async (t) => {
+	const s = await session(t);
+	assert.equal((await s.ask("goal")).status, "done");
+	// Everything counts as too much, the system messages alone too.
+	s.engine.counter = () => 200_000;
+	assert.deepEqual(await s.delta(async () => assert.equal((await s.ask("hi")).reason, "aborted")), {
+		main: 0,
+		summary: 0,
+	});
+	assert.deepEqual(await s.stops(), ["prompt-too-large"]);
+});

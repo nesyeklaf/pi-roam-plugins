@@ -18,7 +18,7 @@ import type {
 } from "@earendil-works/pi-roam/v1/worker";
 import { LiveDoc } from "@earendil-works/pi-roam/v1/worker";
 import type { OpenHarness } from "@earendil-works/pi-roam/v1/worker/harness";
-import { type RuleChange, type Rules, type Status, Stop, type StopReason } from "../own.ts";
+import { type RuleChange, type Rules, type Status, Stop, type StopReason, type Warning } from "../own.ts";
 import {
 	assess,
 	type Counter,
@@ -41,12 +41,12 @@ import {
 	type RuleOutcome,
 	type RuleRequest,
 	type RuleState,
+	renderRules,
 	rulesRecord,
 	ruleTokens,
 	type UserChange,
 	userMessages,
 	userRule,
-	withRules,
 } from "./rules.ts";
 import { hiddenBy, stepState } from "./steps.ts";
 import { stopTask } from "./stop.ts";
@@ -69,7 +69,7 @@ const TAIL_SHARES = [0.7, 0.55, 0.4, 0.3, 0.2, 0.1];
 type Runtime = HookApi & { readonly settings?: { readonly stream?: OutputOptions } };
 const keyOf = (m: ModelInfo) => `${m.provider}/${m.id}`;
 /** Only a missing file means defaults: a broken one may have turned the paid historian off. */
-function settings(): { config: ContextConfig; warning: string } {
+function settings(): { config: ContextConfig; warning: "" | "config-invalid" } {
 	try {
 		const text = readFileSync(join(homedir(), ".pi", "agent", "pi-context.json"), "utf8").replace(/^\uFEFF/, "");
 		const input = JSON.parse(text) as ContextConfigInput | null;
@@ -80,9 +80,10 @@ function settings(): { config: ContextConfig; warning: string } {
 		return { config, warning: "" };
 	} catch (error) {
 		if ((error as NodeJS.ErrnoException).code === "ENOENT") return { config: policy.resolveConfig(), warning: "" };
-		const warning = "pi-context.json is unreadable or invalid: the historian is off until you fix it and reload.";
-		console.warn(`Pi Context: ${warning}`);
-		return { config: policy.resolveConfig({ historian: { enabled: false } }), warning };
+		console.warn(
+			"Pi Context: pi-context.json is unreadable or invalid: the historian is off until you fix it and reload.",
+		);
+		return { config: policy.resolveConfig({ historian: { enabled: false } }), warning: "config-invalid" };
 	}
 }
 class State {
@@ -112,7 +113,7 @@ class State {
 	lastModelKey?: string;
 	model?: ModelInfo;
 	head?: number;
-	warning = "";
+	warning: "" | Warning = "";
 	// Serialize notebook writes and undo with projection commits, not with inference.
 	pending = Promise.resolve();
 	serialize<T>(fn: () => Promise<T>) {
@@ -230,7 +231,7 @@ export class Engine {
 				if (!this.closed) await saveLog(conv, state.log, state.historian.budget, BACKGROUND_CONTEXT);
 			})
 			.catch(() => {
-				state.warning = "Historian diagnostics could not be saved.";
+				state.warning = "diagnostics-unsaved";
 			});
 	}
 	/** The request as the cuts would leave it, and whether it may be sent. Changes nothing. */
@@ -260,13 +261,11 @@ export class Engine {
 				view: context,
 				counter: this.counter,
 				density: state.density.get(key),
-				render: (then) => {
-					const view = project(loadScope(then, then.messages, model, config, false, cal, cwd));
-					return withRules(render(then.messages, view), then.messages, view.order, then);
-				},
+				render: (then) =>
+					render(then.messages, project(loadScope(then, then.messages, model, config, false, cal, cwd))),
 			});
 		const settle = (view: View, added: CutRecord[], chunk?: ChunkInput) => {
-			const output = withRules(render(messages, view), messages, view.order, context);
+			const output = render(messages, view);
 			return { view, added, chunk, output, check: check(output), limit };
 		};
 		const unforced = advance(scope, now);
@@ -375,7 +374,7 @@ export class Engine {
 				request?.streamOptions ?? (api as Runtime).settings?.stream,
 				request?.thinkingLevel ?? agent.thinkingLevel,
 			);
-			const { view, chunk, added, output, check } = this.build(context, messages, model, {
+			const { view, chunk, added, output, check, limit } = this.build(context, messages, model, {
 				state,
 				required,
 				now,
@@ -383,7 +382,15 @@ export class Engine {
 				cwd: agent.cwd,
 				config,
 			});
-			if (!check.fits) return "too-large";
+			if (!check.fits) {
+				// What no reduction touches: instructions, tools and standing rules. Then shortening cannot help.
+				const fixed: Message[] = messages.filter((m) => m.role === "system");
+				const rules = view.rules?.rules;
+				if (rules?.length) fixed.push({ role: "user", timestamp: now, content: renderRules(rules) });
+				const density = state.density.get(key);
+				const alone = assess({ messages: fixed, limit, model, counter: this.counter, density });
+				return alone.fits ? "too-large" : "prompt-too-large";
+			}
 			const write = async (tx: Tx) => {
 				for (const cut of added) await append(tx, conv.id, cut.kind === "replacement" ? "replacement" : "cut", cut);
 			};
@@ -407,7 +414,7 @@ export class Engine {
 			try {
 				if (chunk && restored && !this.closed) this.schedule(state, conv, models, model, chunk);
 			} catch {
-				state.warning = "Historian unavailable; the fallback remains enabled.";
+				state.warning = "historian-unavailable";
 			}
 			return { messages: output };
 		});
@@ -565,7 +572,7 @@ export class Engine {
 					if (event.type !== "start" && event.type !== "response") this.save(state, conv);
 				},
 				onError: () => {
-					state.warning = "Historian unavailable; the fallback remains enabled.";
+					state.warning = "historian-unavailable";
 				},
 				onChapter: (card) =>
 					state.serialize(async () => {
@@ -662,7 +669,7 @@ export class Engine {
 	}
 	listed({ rules }: RuleState): Rules {
 		return {
-			rules: rules.map(({ id, text, author, sourceEntryId }) => ({ id, text, author, sourceEntryId })),
+			rules: [...rules],
 			used: ruleTokens(rules),
 			limit: this.config.rulesMaxTokens,
 		};

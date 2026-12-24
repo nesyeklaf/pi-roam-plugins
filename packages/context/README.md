@@ -56,8 +56,8 @@ The newest chapters stay in the request, up to 16,000 tokens. Each older one bec
 
 A standing rule is an instruction you gave for the whole conversation, for example "Never commit without my approval". The current list is part of every request, also after the message it came from has been shortened.
 
-- The model adds or replaces rules with the `rules` tool and must cite one of your messages. Text from tools, files and other agents is not accepted as a source.
-- In the side pane, people who may edit the session can add, change and remove rules. Others can read them. The model can change or restore a rule you edited or removed only if it cites a message you wrote afterwards.
+- The model adds or replaces rules with the `rules` tool and must cite one of your messages. Text from tools, files, scripts and other agents is not accepted as a source. Pi Context cannot check whether a rule has the same meaning as your message, so the side pane shows an excerpt of the message next to it.
+- In the side pane, people who may edit the session can add, change and remove rules. Others can read them. After you change the list there, the model can add, change or restore rules only from a message you wrote afterwards.
 - The list holds up to 2,000 tokens. If it is full, a new rule is rejected and the conversation says so. No rule is dropped.
 - Rules survive a restart and a compaction. A reset of the conversation ends them.
 

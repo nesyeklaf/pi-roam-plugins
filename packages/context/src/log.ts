@@ -52,6 +52,15 @@ export function artifacts(rows: readonly EntryRecord[], head = 0) {
 		undone: new Set(records("undo").map((u) => u.undoneCutId)),
 		notebook: foldNotebook(records("notebook")),
 		rules: records("rules").findLast(isRules),
+		lists: rows.flatMap((row) => {
+			const data: unknown = row.data;
+			return row.kind === `${prefix}rules` && row.id > head && isRules(data) ? [{ id: row.id, data }] : [];
+		}),
+		/** The newest record that rewrote the prefix. */
+		rebuiltAt:
+			rows.findLast(
+				(row) => row.id > head && ["cut", "replacement", "undo"].some((key) => row.kind === prefix + key),
+			)?.id ?? 0,
 	};
 }
 const isNotebook = (row: EntryRecord) =>
@@ -93,11 +102,13 @@ export async function contextWithNotebook(conv: Conversation, ctx: Context): Pro
 				"notebook",
 				(notebook?.data as NotebookRecord | undefined) ?? { version: VERSION, timestamp: 0, content: "" },
 			);
-		// Shown right after the summary, where the prefix changes anyway.
-		if (!rules || rules.id < marker.id) {
-			const record = (rules?.data as RulesRecord | undefined) ?? { ...rulesRecord(emptyRules), timestamp: 0 };
-			await append(tx, conv.id, "rules", { ...record, at: marker.head! });
-		}
+		if (!rules || rules.id < marker.id)
+			await append(
+				tx,
+				conv.id,
+				"rules",
+				(rules?.data as RulesRecord | undefined) ?? { ...rulesRecord(emptyRules), timestamp: 0 },
+			);
 	}, ctx);
 	return conv.context(ctx);
 }

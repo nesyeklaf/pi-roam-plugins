@@ -16,6 +16,7 @@ import {
 import { useSessionModels } from "@earendil-works/pi-roam/v1/web/providers";
 import { MAX_MODELS } from "./contract.ts";
 import { contextPlugin } from "./plugin.ts";
+import css from "./settings-page.module.css";
 
 export const settingsMessages = contextPlugin.messages(
 	{
@@ -34,7 +35,7 @@ export const settingsMessages = contextPlugin.messages(
 		},
 		de: {
 			heading: "Modelle für Hintergrund-Zusammenfassungen",
-			note: "Pi Context fasst ältere Arbeit mit einem zweiten Modellaufruf zusammen. Trage je Anbieter bis zu drei Modelle ein: Sie werden in dieser Reihenfolge versucht, andere Modelle werden nicht aufgerufen, und jeder Aufruf kann dein Kontingent bei diesem Anbieter verbrauchen. Ohne Liste wird das Modell deiner Session verwendet.",
+			note: "Pi Context fasst ältere Arbeit mit einem zweiten Modellaufruf zusammen. Trage je Anbieter bis zu drei Modelle ein: Sie werden in dieser Reihenfolge versucht, andere Modelle werden nicht aufgerufen, und jeder Aufruf kann dein Kontingent bei diesem Anbieter verbrauchen. Ohne Liste wird das Modell deiner Sitzung verwendet.",
 			above: "Die Liste eines Arbeitsbereichs ersetzt je Anbieter die Liste der übergeordneten Arbeitsbereiche.",
 			add: "Modell hinzufügen",
 			choose: "Auswählen",
@@ -93,7 +94,7 @@ export function HistorianModels({ workspace, held, readOnly }: Props) {
 				const canAdd = save !== undefined && listed.length < MAX_MODELS && free.length > 0;
 				if (!listed.length && !canAdd) return null;
 				return (
-					<Stack align="stretch" data-provider={provider} gap="xxSmall" key={provider}>
+					<Stack align="stretch" className={css.list} data-provider={provider} gap="xxSmall" key={provider}>
 						<RowHeading>{name}</RowHeading>
 						<RowList>
 							{listed.map((id, index) => {
@@ -103,7 +104,7 @@ export function HistorianModels({ workspace, held, readOnly }: Props) {
 									<ValueRow
 										control={
 											save === undefined ? undefined : (
-												<>
+												<span className={css.controls}>
 													{index === 0 ? null : (
 														<Button
 															aria-label={t("upModel", title)}
@@ -126,13 +127,13 @@ export function HistorianModels({ workspace, held, readOnly }: Props) {
 													>
 														{t("remove")}
 													</Button>
-												</>
+												</span>
 											)
 										}
 										data={{ "data-model": id }}
-										description={known ? undefined : t("unavailable")}
+										description={known ? undefined : <span className={css.name}>{t("unavailable")}</span>}
 										key={id}
-										label={`${index + 1}. ${title}`}
+										label={<span className={css.name}>{`${index + 1}. ${title}`}</span>}
 									/>
 								);
 							})}

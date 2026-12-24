@@ -199,7 +199,7 @@ it("turns the paid historian off when pi-context.json is broken, and only then o
 	mkdirSync(file);
 	const engine = new Engine(() => undefined);
 	assert.equal(engine.config.historian.enabled, false);
-	assert.match(engine.settings.warning, /historian is off/);
+	assert.equal(engine.settings.warning, "config-invalid");
 });
 
 /** A log of messages and bookkeeping records, with entry IDs 1, 2, ... */
