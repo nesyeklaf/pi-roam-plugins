@@ -104,7 +104,15 @@ class State {
 }
 export class Engine {
 	readonly settings = settings();
-	readonly config = this.settings.config;
+	#config = this.settings.config;
+	/** The worker puts the model order stored in the Pi Context settings over the file's. */
+	stored = (config: ContextConfig): ContextConfig => config;
+	get config() {
+		return this.stored(this.#config);
+	}
+	set config(config: ContextConfig) {
+		this.#config = config;
+	}
 	readonly states = new Map<ConversationId, State>();
 	readonly open: () => OpenHarness | undefined;
 	closed = false;
@@ -170,13 +178,14 @@ export class Engine {
 			now: number;
 			cacheCold: boolean;
 			cwd?: string | undefined;
+			config?: ContextConfig;
 		},
 	) {
-		const { state, required, now, cacheCold, cwd } = options;
-		const config = this.config;
+		const { state, required, now, cacheCold, cwd, config = this.config } = options;
 		const key = keyOf(model);
 		const limit = sendLimit(config, modelFamily(model), model.contextWindow, required);
-		const scope = loadScope(context, messages, model, config, cacheCold, state.calibrated.get(key), cwd);
+		const cal = state.calibrated.get(key);
+		const scope = loadScope(context, messages, model, config, cacheCold, cal, cwd);
 		const check = (output: readonly Message[]) =>
 			assess({
 				messages: output,
@@ -185,6 +194,8 @@ export class Engine {
 				view: context,
 				counter: this.counter,
 				density: state.density.get(key),
+				render: (then) =>
+					render(then.messages, project(loadScope(then, then.messages, model, config, false, cal, cwd))),
 			});
 		const run = (input: typeof scope) => {
 			const result = advance(input, now);
@@ -193,11 +204,16 @@ export class Engine {
 		};
 		const first = run(scope);
 		if (first.check.fits) return first;
-		// Too large although the estimate may be low: reduce again as if the estimate were the counted size.
-		const chars = first.view.tokens.total / first.view.cal.tokensPerChar;
-		const tokensPerChar = Math.max(first.check.tokens / chars, scope.cal.tokensPerChar);
-		const maxContext = Math.min(scope.maxContext, limit);
-		const forced = run({ ...scope, maxContext, cal: { ...scope.cal, tokensPerChar } });
+		// Real pressure, for reductions that wait for it: a forced budget is small because the request could not be
+		// verified, not because it is full. A provider count or a tokenizer says it is, the bound does not.
+		const trusted = first.check.source === "counter" || first.check.source === "provider-usage";
+		const realPressure = Math.max(first.view.tokens.total, trusted ? first.check.tokens : 0) / scope.maxContext;
+		// Too large although the estimate may be low: reduce again for a budget smaller by the same factor, which,
+		// unlike a changed density per character, also counts images.
+		const factor = Math.min(1, first.view.tokens.total / first.check.tokens);
+		const maxContext = Math.floor(Math.min(scope.maxContext, limit) * factor);
+		const input = { ...scope, maxContext, realPressure };
+		const forced = run(input);
 		return forced.check.fits ? forced : first;
 	}
 	/**
@@ -208,10 +224,12 @@ export class Engine {
 		const state = this.state(api.conversationId);
 		state.request = undefined;
 		let reason: StopReason | undefined;
+		let config: ContextConfig | undefined;
 		for (let attempt = 0; attempt < 2; attempt++) {
 			let failure: StopReason = "unverifiable";
 			try {
-				const result = await this.evaluate(state, messages, api, ctx);
+				config ??= this.config;
+				const result = await this.evaluate(state, messages, config, api, ctx);
 				if (typeof result !== "string") {
 					state.stopped = undefined;
 					return result;
@@ -230,6 +248,7 @@ export class Engine {
 	async evaluate(
 		state: State,
 		messages: readonly Message[],
+		config: ContextConfig,
 		api: HookApi,
 		ctx: Context,
 	): Promise<{ messages: Message[] } | StopReason> {
@@ -252,7 +271,6 @@ export class Engine {
 		if (!model) return "unverifiable";
 		const key = keyOf(model);
 		const family = modelFamily(model);
-		const config = this.config;
 		return state.serialize(async () => {
 			// Without the saved budget no historian run may start; the request itself goes on.
 			const restored = await this.restore(state, conv, ctx).then(
@@ -285,6 +303,7 @@ export class Engine {
 				now,
 				cacheCold,
 				cwd: agent.cwd,
+				config,
 			});
 			if (!check.fits) return "too-large";
 			const write = async (tx: Tx) => {
@@ -338,6 +357,7 @@ export class Engine {
 		if (compaction.reason === "manual") return undefined;
 		const state = this.state(api.conversationId);
 		try {
+			const config = this.config;
 			const conv = await this.conversation(api.conversationId, ctx);
 			const agent = await api.agent(ctx);
 			const model = agent.model && api.models.getModel(agent.model.provider, agent.model.modelId);
@@ -356,6 +376,7 @@ export class Engine {
 				now: api.now(),
 				cacheCold: false,
 				cwd: agent.cwd,
+				config,
 			});
 			const overflow = compaction.reason === "overflow";
 			// The provider already refused an overflowing request, so what the check says about it does not count.
@@ -375,7 +396,7 @@ export class Engine {
 				allowance > 0 &&
 				summaryRequestBound(compaction.messages, compaction.instructions) + allowance <= model.contextWindow &&
 				// The summary itself is new input; the next request is checked again once it exists.
-				result.tokens + Math.min(allowance, this.config.reserveTokens) <= projected.limit;
+				result.tokens + Math.min(allowance, config.reserveTokens) <= projected.limit;
 			if (!safe) {
 				// After a threshold decline the request check runs and reports. After an overflow the host just ends.
 				if (overflow) await this.record(state, api.conversationId, "overflow", ctx);
@@ -523,7 +544,12 @@ export class Engine {
 			warning: this.settings.warning || state.warning,
 			historian: {
 				events: state.log.events,
-				budget: state.historian.budget,
+				since: state.log.since,
+				off:
+					this.#config.historian.enabled && !this.config.historian.enabled
+						? ("stored-models" as const)
+						: undefined,
+				budget: state.historian.status,
 				candidates: state.log.candidates,
 				used: state.log.used,
 			},

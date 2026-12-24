@@ -342,8 +342,11 @@ test(
 				"unverifiable",
 				() => {
 					const request = probe.contextEngine!.request!;
-					const foreign: Message = { role: "user", timestamp: 1, content: "not in the log" };
-					probe.contextEngine!.request = (messages, api, context) => request([...messages, foreign], api, context);
+					// The newest input replaced by one the log does not hold: the request is from another history.
+					probe.contextEngine!.request = (messages, api, context) => {
+						const other = { role: "user", timestamp: 1, content: "not in the log" } as const;
+						return request([...messages.slice(0, -1), other], api, context);
+					};
 					return () => {
 						probe.contextEngine!.request = request;
 					};
@@ -516,3 +519,108 @@ test(
 		assert.ok(rows.some((r) => r.kind === Stop.kind));
 	},
 );
+
+test("another plugin's message stays in the request and counts", { timeout: 60_000 }, async (t) => {
+	const s = await session(t);
+	const request = probe.contextEngine!.request!;
+	let extra = "FOREIGN note";
+	probe.contextEngine!.request = async (messages, api, context) => {
+		const foreign: Message = { role: "user", timestamp: 1, content: extra };
+		const given = [foreign, ...messages];
+		// The host sends what the hook returns, else what it was given.
+		return (await request(given, api, context)) ?? { messages: given };
+	};
+	assert.deepEqual(await s.delta(async () => assert.equal((await s.ask("go")).status, "done")), {
+		main: 1,
+		summary: 0,
+	});
+	assert.equal(JSON.stringify(s.requests.at(-1)).split("FOREIGN note").length, 2);
+	extra = "f".repeat(300_000);
+	assert.deepEqual(await s.delta(() => s.ask("again")), { main: 0, summary: 0 });
+	assert.deepEqual(await s.stops(), ["too-large"]);
+});
+
+test("a summary request that exceeds the window is not allowed", { timeout: 60_000 }, async (t) => {
+	const s = await session(t);
+	s.engine.counter = () => 5_000;
+	for (let i = 0; i < 2; i++) assert.equal((await s.ask(`OLD ${"x".repeat(90_000)}`)).status, "done");
+	await overThreshold(s, BLOCKING, `OLD ${"x".repeat(90_000)}`);
+	// The main requests would fit after a summary; the summary request itself, over 135,000 tokens, does not.
+	s.engine.counter = (messages) => count(messages, "OLD");
+	assert.equal((await s.delta(() => s.ask(NEXT))).summary, 0);
+});
+
+test("the output the settings require lowers the send limit", { timeout: 60_000 }, async (t) => {
+	const s = await session(t);
+	// The options the generation pinned for this request: 100,000 of the faux window's 128,000 tokens for the answer.
+	const getTask = s.durable.getTask.bind(s.durable);
+	s.durable.getTask = (async (id, context) => {
+		const task = await getTask(id, context);
+		const state = task?.state as { checkpoint?: object } | undefined;
+		if (!state?.checkpoint) return task;
+		const checkpoint = { ...state.checkpoint, streamOptions: { maxTokens: 100_000 } };
+		return { ...task, state: { ...state, checkpoint } };
+	}) as typeof getTask;
+	t.after(() => {
+		s.durable.getTask = getTask;
+	});
+	assert.equal((await s.ask("go")).status, "done");
+	assert.deepEqual(await s.delta(() => s.ask("z".repeat(80_000))), { main: 0, summary: 0 });
+	assert.deepEqual(await s.stops(), ["too-large"]);
+});
+
+test("a save that a reset overtook is not reported as saved", { timeout: 60_000 }, async (t) => {
+	const s = await session(t);
+	assert.equal((await s.ask("goal")).status, "done");
+	/** The conversation with a head marker landing just before its next commit. */
+	const overtaken = () => {
+		let raced = false;
+		return new Proxy(s.conv, {
+			get: (target, key) => {
+				if (key === "commit")
+					return (async (change, context) => {
+						if (!raced) {
+							raced = true;
+							await target.commit(async (tx) => {
+								const head = (await tx.latestEntryId(target.id))!;
+								await tx.appendEntry(target.id, { kind: "test.head", head, data: {} });
+							}, context);
+						}
+						return target.commit(change, context);
+					}) as Conversation["commit"];
+				const value = Reflect.get(target, key) as unknown;
+				return typeof value === "function" ? value.bind(target) : value;
+			},
+		});
+	};
+	await assert.rejects(s.engine.notebook(overtaken(), { action: "write", content: "blue" }, ctx), /Repeat/);
+	assert.equal(await s.engine.notebook(s.conv, { action: "read" }, ctx), "(notebook is empty)");
+
+	// The same for a chapter card: the historian must hear that it was discarded.
+	const model = (await s.conv.agent(ctx)).model!;
+	const state = s.engine.state(s.conv.id);
+	const head = (await s.conv.context(ctx)).head?.id;
+	Object.assign(state, { head, model: { id: model.modelId, provider: model.provider, contextWindow: 128_000 } });
+	let save: ((card: unknown) => Promise<unknown>) | undefined;
+	state.historian.startIfIdle = ((input: { onChapter: typeof save }) => {
+		save = input.onChapter;
+	}) as never;
+	const faux = { id: model.modelId, provider: model.provider } as never;
+	const models = { getModels: () => [] } as never;
+	const chunk = { entries: [], chapters: [], protectedTailIds: new Set<string>(), config: s.engine.config };
+	s.engine.schedule(state, overtaken(), models, faux, { ...chunk, cal: { tokensPerChar: 0.28, samples: 0 } });
+	assert.ok(save);
+	const card = { version: 2, id: "card", fromEntryId: "1", toEntryId: "1", text: "card", tokens: 1 };
+	assert.equal(await save({ ...card, modelKey: "p/m", timestamp: 1 }), false);
+});
+
+test("one request reads the settings once", { timeout: 60_000 }, async (t) => {
+	const s = await session(t);
+	let reads = 0;
+	s.engine.stored = (config) => {
+		reads++;
+		return config;
+	};
+	assert.equal((await s.ask("go")).status, "done");
+	assert.equal(reads, 1);
+});

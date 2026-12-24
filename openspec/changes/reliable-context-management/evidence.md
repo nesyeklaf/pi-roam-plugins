@@ -31,7 +31,7 @@ Waiting for `abortTask` with a context that the abort does not cancel deadlocks 
 
 ## Full run
 
-At the commit that adds this section: `npm run check` clean, `npm test` 122 of 122 on npm 1.11.0 and on `main-35a7bfff`, `npm run test:page` 2 of 2.
+At the commit that last changed this section: `npm run check` clean, `npm test` 145 of 145 on npm 1.11.0 and on `main-35a7bfff`, `npm run test:page` 4 of 4.
 
 ## 2.2 Notebook
 
@@ -56,7 +56,7 @@ Known limit: after a native compaction, 0.1.0 shows an empty notebook until this
 
 A real overflow gets at most one safe recovery. A stop shows its reason in the conversation and in the side pane; the model does not see it.
 
-**Reopened (3.1, 3.4):** an independent review of `f6e6643` showed that the check can admit 280,043 counted tokens against a limit of 252,000, and that a session with 50 screenshots stops on every turn after a switch to GPT.
+An independent review of `f6e6643` found that the check could admit 280,043 counted tokens against a limit of 252,000, and that a session with 50 screenshots stopped on every turn after a switch to GPT. Both cases are now tests. The provider's count stands unless a reduction followed it, and the forced reduction also covers images.
 
 Limits: neither the host nor pi-ai offers an offline token count. Without a provider count the check assumes one token per two UTF-8 bytes, which very dense text can exceed. A hook cannot see the native summary cap, so both builds use the model's maximum output; npm caps lower, so a summary that would fit can be declined there. A restart during a failing summary loses its notice.
 
@@ -69,6 +69,10 @@ Possible cause of the missing chapters in 0.1.0: it capped the output at 1,800 t
 ## 3.2 and 4.1 to 4.3 Handoffs
 
 `test/safety.test.ts` and `test/handoff.test.ts`, 15 of 15, partly in the real harness, with a working and a failing historian. A chapter left out for size now counts as a gap. A gap names topics, files and the entry range. Known limit: without a historian, open work that only an older assistant message mentions appears only as a gap.
+
+## 5.3 and 5.7 Inspector and model order
+
+`test/wiring.test.ts` compares the Inspector report with the scripted provider's own call log, including after a restart. A secret marker in a provider error and in a prompt does not appear in stored records or the report. `test/settings.test.ts` and `test/settings-page.test.tsx`: a stored order reaches the worker without a restart, only a person can change it, and an unreadable list turns the historian off. Not checked yet: the pages in a real browser.
 
 ## 5.5 Early start
 

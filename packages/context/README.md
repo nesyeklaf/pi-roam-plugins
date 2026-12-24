@@ -48,13 +48,13 @@ If a request does not fit even after shortening, Pi Context first considers Roam
 
 The historian summarizes older original entries in the background. **These are additional model calls that use your provider quota.** There is no hourly or token limit. The side pane shows the calls, the reported usage and the model.
 
-- Without a model list it uses the session's main model. Set up to three models per provider, in order, to use others. A model that is not listed is never called.
+- Without a model list it uses the session's main model. To use others, open the Pi Context settings and list up to three models per provider, in order. A model that is not listed is never called, and one that is not available is skipped. Only a person can change the list, not an agent. Changes apply without a restart.
 - An attempt ends after 120 seconds. After three failed attempts in a row the historian pauses for two minutes. The pause doubles with each further failure, up to one hour, and survives a restart. The conversation continues with the emergency handoff.
-- In the side pane, a candidate is a range that could be summarized, not a call. A chapter counts as used only after a request that contains it was answered.
+- The side pane shows since when the totals count, why the historian is paused or off, and when a pause ends. A candidate is a range that could be summarized, not a call. A chapter counts as used only after a request that contains it was answered.
 
 ## Configuration
 
-Optional file `~/.pi/agent/pi-context.json`, read when the session's worker starts. `src/policy.ts` lists all options. The keys of `modelByProvider` are `anthropic`, `openai` or a provider ID.
+A model list in the Pi Context settings replaces the file's list for that provider. Optional file `~/.pi/agent/pi-context.json`, read when the session's worker starts. `src/policy.ts` lists all options. The keys of `modelByProvider` are `anthropic`, `openai` or a provider ID.
 
 ```json
 {

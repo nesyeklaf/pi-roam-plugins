@@ -4,6 +4,7 @@
  */
 import type { Context } from "@earendil-works/pi-roam/v1";
 import type { Agent, Api, ContextView, HookApi, Message, Model } from "@earendil-works/pi-roam/v1/worker";
+import { key } from "./log.ts";
 import { resolveMaxContext } from "./policy.ts";
 import type { ContextConfig } from "./types.ts";
 
@@ -72,22 +73,53 @@ export const tokenBound = (messages: readonly Message[]) => contentBound(message
 
 type ModelRef = Pick<Model<Api>, "id" | "provider">;
 
+/** The request the rows of `view` would have produced: every cut and replacement text they hold applied. */
+export type Render = (view: ContextView) => readonly Message[];
+
+/** Splits `now` against what `sent` holds: the same message, else one with the same role, time and call ID. */
+function compare(sent: readonly Message[], now: readonly Message[]) {
+	const left = new Set(sent);
+	/** Takes each sent message once, the oldest first. */
+	const taker = (idOf: (m: Message) => string) => {
+		const byId = new Map<string, Message[]>();
+		for (const m of sent) {
+			const id = idOf(m);
+			if (!byId.get(id)?.push(m)) byId.set(id, [m]);
+		}
+		return (m: Message) => {
+			const list = byId.get(idOf(m));
+			let found = list?.shift();
+			while (found && !left.delete(found)) found = list!.shift();
+			return found;
+		};
+	};
+	const same = taker((m) => JSON.stringify(m));
+	const alike = taker(key);
+	const exact = now.map(same);
+	const pairs = now.map((m, i) => [m, exact[i] ?? alike(m)] as const);
+	const size = (m: Message) => contentBound([m]);
+	return {
+		grown: pairs.flatMap(([m, s]) => (s && size(m) > size(s) ? [m] : [])),
+		unsent: pairs.flatMap(([m, s]) => (s ? [] : [m])),
+		reduced: left.size > 0 || pairs.some(([m, s]) => s && size(m) < size(s)),
+	};
+}
+
 /**
- * The provider's own count of the newest answered request of this model on this branch, plus a bound for every message
- * that request did not hold. After a cut the older part is smaller than what was counted: there the density the
- * provider reported, with a margin, estimates it. Undefined after an undo, which can bring back uncounted content.
+ * The provider's own count of the newest answered request of this model on this branch, plus what was added since.
+ * Only after a reduction that followed that answer may a smaller estimate replace it. The count of that request also
+ * says how far this content is denser than the bound, so the bound never undercuts what the provider has shown.
+ * Content brought back by an undo is estimated with the measured density, or with that scaled bound.
  */
 export function providerCount(
 	view: ContextView,
 	messages: readonly Message[],
 	model: ModelRef,
 	density?: number,
+	render: Render = (then) => then.messages,
 ): Omit<Assessment, "fits"> | undefined {
 	const head = view.head?.id ?? 0;
-	for (let i = view.entries.length - 1; i >= 0; i--) {
-		const row = view.entries[i];
-		if (row.id <= head) continue;
-		if (row.kind === "roamkit.context.undo") return undefined;
+	for (let i = view.entries.length - 1; i >= 0 && view.entries[i].id > head; i--) {
 		const answer = view.contributions[i].findLast(
 			(m) =>
 				m.role === "assistant" &&
@@ -97,28 +129,40 @@ export function providerCount(
 				m.usage.input + m.usage.cacheRead + m.usage.cacheWrite > 0,
 		);
 		if (answer?.role !== "assistant") continue;
-		const seen = new Set(view.contributions.slice(0, i + 1).flatMap((list) => list.map((m) => JSON.stringify(m))));
-		// A handoff that was already in that request.
-		const handoffs = new Set(
-			view.entries.slice(0, i).flatMap((r) => {
-				const data = r.kind === "roamkit.context.cut" ? (r.data as { handoffText?: string }) : undefined;
-				return data?.handoffText ? [data.handoffText] : [];
-			}),
-		);
-		const older: Message[] = [];
-		const added: Message[] = [];
-		for (const m of messages) {
-			const old = seen.has(JSON.stringify(m)) || (m.role === "user" && handoffs.has(m.content as string));
-			(old ? older : added).push(m);
-		}
+		const contributions = view.contributions.slice(0, i);
+		const logged = contributions.flat();
+		// Each logged message claims one message of the view, the oldest first.
+		const unclaimed = logged.map(key);
+		const then = view.messages.filter((m) => {
+			const found = unclaimed.indexOf(key(m));
+			if (found >= 0) unclaimed.splice(found, 1);
+			return found >= 0;
+		});
+		const sent = [...render({ ...view, entries: view.entries.slice(0, i), contributions, messages: then }), answer];
 		const { input, cacheRead, cacheWrite, output } = answer.usage;
 		const counted = input + cacheRead + cacheWrite + Math.min(output, contentBound([answer]));
+		const scale = Math.max(1, counted / tokenBound(sent));
+		const byDensity = (list: readonly Message[]) => {
+			const { bytes, images } = measure(list);
+			return Math.ceil(bytes * density! * CALIBRATION_MARGIN) + images * IMAGE_TOKENS;
+		};
+		const { grown, unsent, reduced } = compare(sent, messages);
+		// An undone cut brings back what the log already held.
+		const raw = new Set(logged.map((m) => JSON.stringify(m)));
+		const restored = [...grown, ...unsent.filter((m) => raw.has(JSON.stringify(m)))];
+		const added = unsent.filter((m) => !raw.has(JSON.stringify(m)));
+		const back = density ? byDensity(restored) : Math.ceil(contentBound(restored) * scale);
+		const whole = { tokens: counted + back + contentBound(added), source: "provider-usage" } as const;
+		if (!reduced) return whole;
+		const estimates: Omit<Assessment, "fits">[] = [
+			whole,
+			{ tokens: Math.ceil(tokenBound(messages) * scale), source: "bound" },
+		];
 		if (density) {
-			const { bytes, images } = measure(older);
-			const estimate = Math.ceil(bytes * density * CALIBRATION_MARGIN) + images * IMAGE_TOKENS;
-			if (estimate < counted) return { tokens: estimate + contentBound(added), source: "calibrated" };
+			const kept = messages.filter((m) => !added.includes(m));
+			estimates.push({ tokens: byDensity(kept) + contentBound(added), source: "calibrated" });
 		}
-		return { tokens: counted + contentBound(added), source: "provider-usage" };
+		return estimates.reduce((a, b) => (b.tokens < a.tokens ? b : a));
 	}
 	return undefined;
 }
@@ -140,14 +184,14 @@ export function assess(input: {
 	readonly view?: ContextView | undefined;
 	readonly counter?: Counter | undefined;
 	readonly density?: number | undefined;
+	readonly render?: Render | undefined;
 }): Assessment {
-	const { messages, limit, model, view, counter, density } = input;
+	const { messages, limit, model, view, counter, density, render } = input;
 	const result = (tokens: number, source: Assessment["source"]) => ({ tokens, source, fits: tokens <= limit });
 	const exact = counter?.(messages, model);
 	if (exact !== undefined) return result(exact, "counter");
-	const bound = tokenBound(messages);
-	const reported = view && providerCount(view, messages, model, density);
-	return reported && reported.tokens < bound ? result(reported.tokens, reported.source) : result(bound, "bound");
+	const reported = view && providerCount(view, messages, model, density, render);
+	return reported ? result(reported.tokens, reported.source) : result(tokenBound(messages), "bound");
 }
 
 /** The fixed text of the native summary request on the probed builds: system prompt and instructions. */

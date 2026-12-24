@@ -18,6 +18,7 @@ import {
 	type HistorianErrorClass,
 	type HistorianEvent,
 	type HistorianLimits,
+	type PauseReason,
 	parseBudget,
 	resolveHistorianLimits,
 	UNTRUSTED_RETRY_AT,
@@ -322,6 +323,9 @@ const inputRoom = (config: ContextConfig, model: Model<Api>, limits: HistorianLi
 const pauseUntil = (pause: number): number => Date.now() + Math.min(60, 2 ** pause) * 60_000;
 /** Every third call without success in a row starts the next pause. */
 const startsPause = (count: number): boolean => count % 3 === 0;
+/** Without the key, not with `undefined`: the budget is stored as JSON. */
+const withReason = ({ pausedBy: _, ...budget }: HistorianBudget, pausedBy?: PauseReason): HistorianBudget =>
+	pausedBy ? { ...budget, pausedBy } : budget;
 
 interface Job {
 	readonly run: HistorianRun;
@@ -347,6 +351,13 @@ export class BackgroundHistorian {
 		return this.#budget;
 	}
 
+	/** For display. A running call is stored as failed so that a restart finds it, but it has not failed yet. */
+	get status(): HistorianBudget {
+		if (!this.#open) return this.#budget;
+		const { failures, retryAt, pausedBy } = this.#open.before;
+		return withReason({ ...this.#budget, failures, retryAt }, pausedBy);
+	}
+
 	/** The newest events, oldest first. */
 	get events(): readonly HistorianEvent[] {
 		return this.#events;
@@ -356,7 +367,7 @@ export class BackgroundHistorian {
 	restore(saved: unknown): boolean {
 		const budget = parseBudget(saved);
 		// It may hide a running pause, so it must not look like a fresh state, also after the next save.
-		this.#budget = budget ?? { ...emptyBudget(), retryAt: UNTRUSTED_RETRY_AT };
+		this.#budget = budget ?? { ...emptyBudget(), retryAt: UNTRUSTED_RETRY_AT, pausedBy: "unreadable" };
 		return budget !== undefined;
 	}
 
@@ -417,20 +428,23 @@ export class BackgroundHistorian {
 		const open = this.#open;
 		if (!open) return;
 		this.#open = undefined;
-		const { attempts, failures, retryAt } = open.before;
+		const { attempts, failures, retryAt, pausedBy } = open.before;
 		if (!open.called) {
-			this.#budget = { ...this.#budget, attempts, failures, retryAt };
+			this.#budget = withReason({ ...this.#budget, attempts, failures, retryAt }, pausedBy);
 			return;
 		}
 		const aborted = (this.#budget.aborted ?? 0) + 1;
-		const paused = startsPause(aborted) ? pauseUntil(aborted / 3) : retryAt;
-		this.#budget = { ...this.#budget, failures, aborted, retryAt: paused };
+		const pauses = startsPause(aborted);
+		this.#budget = withReason(
+			{ ...this.#budget, failures, aborted, retryAt: pauses ? pauseUntil(aborted / 3) : retryAt },
+			pauses ? "cancelled" : pausedBy,
+		);
 	}
 
 	/** A failed save is never a reason to call again soon: it pauses at once. */
 	#storageFailed(failures: number): void {
 		this.#open = undefined;
-		this.#budget = { ...this.#budget, failures, retryAt: pauseUntil(failures) };
+		this.#budget = { ...this.#budget, failures, retryAt: pauseUntil(failures), pausedBy: "storage" };
 	}
 
 	#emit({ run, chunk }: Job, type: HistorianEvent["type"], data: Partial<HistorianEvent> = {}): void {
@@ -468,6 +482,7 @@ export class BackgroundHistorian {
 				attempts: before.attempts + 1,
 				failures,
 				retryAt: startsPause(failures) ? pauseUntil(failures / 3) : before.retryAt,
+				...(startsPause(failures) && { pausedBy: "failures" as const }),
 			};
 			if (run.onBudget) {
 				try {
@@ -475,6 +490,8 @@ export class BackgroundHistorian {
 				} catch {
 					if (signal.aborted) return;
 					failure = new HistorianError("storage", modelKey);
+					// No call went out.
+					this.#budget = { ...this.#budget, attempts: before.attempts };
 					this.#storageFailed(failures);
 					this.#emit(job, "failed", { modelKey, attempt, errorClass: "storage" });
 					break;
@@ -553,7 +570,7 @@ export class BackgroundHistorian {
 			if (!signal.aborted) this.#cancel();
 		} else if (this.#controller.signal === signal) {
 			this.#open = undefined;
-			this.#budget = { ...this.#budget, failures: 0, aborted: 0, retryAt: 0 };
+			this.#budget = withReason({ ...this.#budget, failures: 0, aborted: 0, retryAt: 0 });
 		}
 		if (signal.aborted) return;
 		this.#emit(job, result === false ? "discarded" : "committed", { modelKey });

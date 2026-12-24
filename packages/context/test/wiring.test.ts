@@ -1,17 +1,26 @@
 import assert from "node:assert/strict";
-import { it } from "node:test";
+import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { it, type TestContext } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
 import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/pi-roam/v1";
 import { TEST_MODEL_PROVIDER, testHarness, testServer } from "@earendil-works/pi-roam/v1/testing";
 import {
 	type Api,
+	type Context,
 	type Conversation,
 	type ConversationId,
+	type FauxResponseStep,
 	fauxAssistantMessage,
 	fauxText,
+	fauxToolCall,
 	type HookApi,
 	type Model,
 	type Models,
 } from "@earendil-works/pi-roam/v1/worker";
+import type { Status } from "../own.ts";
 import { Engine } from "../src/engine.ts";
 import { artifacts } from "../src/log.ts";
 import { createCalibration, resolveConfig } from "../src/policy.ts";
@@ -188,6 +197,209 @@ it("saves the attempt before it calls a listed second model, and calls none afte
 			await request();
 			assert.equal(scheduled, 1);
 			engine.restore = restore;
+		} finally {
+			await h.close(ctx);
+		}
+	} finally {
+		await t.close(ctx);
+	}
+});
+
+const PROMPT_SECRET = "SECRET-PROMPT-7f3a";
+const ERROR_SECRET = "SECRET-ERROR-91bc";
+const CARD_SECRET = "SECRET-ANSWER-55de";
+const SMALL = {
+	defaultMaxContextTokens: 40_000,
+	tailTokens: 500,
+	tailTurns: 1,
+	historianStartRatio: 0.35,
+	historianSwapRatio: 0.7,
+};
+/** A home folder of its own, so that a short session is a long one. Restored after the test. */
+function syntheticHome(test: TestContext, config: object): string {
+	const home = mkdtempSync(join(tmpdir(), "context-wiring-"));
+	const { HOME, USERPROFILE } = process.env;
+	process.env.HOME = process.env.USERPROFILE = home;
+	test.after(() => {
+		Object.assign(process.env, { HOME, USERPROFILE });
+		rmSync(home, { recursive: true, force: true });
+	});
+	mkdirSync(join(home, ".pi", "agent"), { recursive: true });
+	writeFileSync(join(home, ".pi", "agent", "pi-context.json"), JSON.stringify(config));
+	return home;
+}
+const longTurn = (turn: number) => `${PROMPT_SECRET} turn ${turn}. ${"lorem ipsum ".repeat(700)}`;
+
+it("reports what the provider saw, across a restart, without its prompts, answers or errors", async (test) => {
+	const t = await testServer({ plugins: [TEST_MODEL_PROVIDER] }, ctx);
+	try {
+		const h = await testHarness(t, { plugins: [] }, ctx);
+		try {
+			const ask = async (turn: number) => {
+				h.respond([fauxAssistantMessage([fauxText("ok")])]);
+				assert.equal((await h.ask(longTurn(turn), ctx)).status, "done");
+			};
+			for (let turn = 1; turn <= 9; turn++) await ask(turn);
+			const conv = await (await h.harness(ctx)).durable.root(ctx);
+			const ref = (await conv.agent(ctx)).model;
+			assert.ok(ref);
+			syntheticHome(test, {
+				...SMALL,
+				historian: { chunkTokens: 2_000, modelByProvider: { [ref.provider]: ["second"] } },
+			});
+			const limits = { provider: ref.provider, contextWindow: 200_000, maxTokens: 8_000 };
+			const model = { ...limits, id: ref.modelId } as Model<Api>;
+			const second = { ...limits, id: "second" } as Model<Api>;
+			// The provider's own log. Calls 2 and 3 get a card, all others an error.
+			const log: { model: string; prompt: string; ok: boolean; input: number; output: number; at: number }[] = [];
+			const models = {
+				getModel: () => model,
+				getModels: () => [model, second],
+				streamSimple: (called: Model<Api>, request: Context) => ({
+					result: async () => {
+						const ok = log.length === 1 || log.length === 2;
+						const answer = ok
+							? fauxAssistantMessage([fauxText(`- ${CARD_SECRET} (1)`)])
+							: fauxAssistantMessage([fauxText(CARD_SECRET)], {
+									stopReason: "error",
+									errorMessage: `500 ${ERROR_SECRET} ${PROMPT_SECRET}`,
+								});
+						const usage = ok
+							? { input: 700, cacheRead: 100, output: 40 }
+							: { input: 11, cacheRead: 0, output: 2 };
+						answer.usage = { ...answer.usage, ...usage };
+						// The chunk, without the timestamps that differ between two calls for it.
+						const prompt = JSON.stringify(request.messages.map((m) => m.content));
+						const input = usage.input + usage.cacheRead;
+						log.push({ model: called.id, prompt, ok, input, output: usage.output, at: Date.now() });
+						return answer;
+					},
+				}),
+			} as unknown as Models;
+			const durable = { conversation: async () => conv, getTask: async () => undefined };
+			const open = () => ({ durable }) as never;
+			const since = Date.now();
+			const engine = new Engine(open);
+			const state = engine.state(conv.id);
+			const api = {
+				conversationId: conv.id,
+				taskId: 1,
+				now: () => Date.now(),
+				agent: () => conv.agent(ctx),
+				models,
+			} as unknown as HookApi;
+			const request = async () => {
+				const result = await engine.prepare((await conv.context(ctx)).messages, api, ctx);
+				while (state.historian.inFlight) await state.historian.inFlight;
+				await state.pending;
+				await state.pending;
+				return JSON.stringify(result);
+			};
+			assert.ok(!(await request()).includes(CARD_SECRET));
+			assert.equal(log.length, 6);
+			for (let turn = 10; turn <= 13; turn++) await ask(turn);
+			const sent = await request();
+			assert.ok(sent.includes(CARD_SECRET), "the request holds the chapter");
+			engine.response(fauxAssistantMessage([fauxText("ok")]), api);
+			await state.pending;
+			await state.pending;
+			assert.equal(log.length, 6, "no call during the pause");
+
+			const report = await engine.report(conv, ctx);
+			const historian = report.historian!;
+			const count = (type: string) => historian.events.filter((e) => e.type === type).length;
+			const sum = (key: "input" | "output") => log.reduce((n, call) => n + call[key], 0);
+			const entries = (await conv.context(ctx)).entries;
+			assert.equal(historian.candidates, new Set(log.map((call) => call.prompt)).size);
+			assert.deepEqual([count("start"), historian.budget.attempts], [log.length, log.length]);
+			assert.equal(count("response"), log.filter((call) => call.ok).length);
+			assert.equal(count("committed"), 2);
+			assert.equal(entries.filter((e) => e.kind === "roamkit.context.chapter").length, 2);
+			assert.equal(historian.used, 2);
+			assert.deepEqual(
+				historian.events.filter((e) => e.type === "start").map((e) => e.modelKey),
+				log.map((call) => `${ref.provider}/${call.model}`),
+			);
+			const { failures, retryAt, pausedBy, inputTokens, outputTokens } = historian.budget;
+			assert.deepEqual([failures, pausedBy], [3, "failures"]);
+			assert.ok(retryAt >= log.at(-1)!.at + 120_000 && retryAt <= Date.now() + 120_000);
+			assert.deepEqual([inputTokens, outputTokens], [sum("input"), sum("output")]);
+			assert.ok(historian.since! >= since && historian.since! <= log[0]!.at);
+
+			const fresh = new Engine(open);
+			assert.deepEqual((await fresh.report(conv, ctx)).historian, historian);
+			// A stored model list that turns the historian off is named; a working one is not.
+			assert.equal(historian.off, undefined);
+			fresh.stored = (config) => ({ ...config, historian: { ...config.historian, enabled: false } });
+			assert.equal((await fresh.report(conv, ctx)).historian?.off, "stored-models");
+
+			// The provider did get the prompt. Nothing that describes the run holds it, the answers or the error.
+			assert.ok(log.every((call) => call.prompt.includes(PROMPT_SECRET)));
+			const diagnostics = entries.filter((e) => e.kind === HISTORIAN_KIND || e.kind === "roamkit.context.stop");
+			assert.ok(diagnostics.length);
+			const shown = JSON.stringify([diagnostics, report]);
+			for (const secret of [PROMPT_SECRET, ERROR_SECRET, CARD_SECRET]) assert.ok(!shown.includes(secret), secret);
+		} finally {
+			await h.close(ctx);
+		}
+	} finally {
+		await t.close(ctx);
+	}
+});
+
+it("gives the inspect tool the same figures after a handoff with a background chapter", async (test) => {
+	const home = syntheticHome(test, { ...SMALL, historian: { chunkTokens: 4_000 } });
+	const root = join(home, "plugin");
+	const source = fileURLToPath(new URL("../", import.meta.url));
+	cpSync(source, root, { recursive: true, filter: (f) => !f.endsWith("node_modules") && !f.endsWith(".git") });
+	const t = await testServer({ plugins: [root, TEST_MODEL_PROVIDER] }, ctx);
+	try {
+		const h = await testHarness(t, { plugins: [root] }, ctx);
+		try {
+			const card = `- ${CARD_SECRET} chapter`;
+			let calls = 0;
+			let used = false;
+			let inspect = false;
+			const step: FauxResponseStep = (context) => {
+				const sent = JSON.stringify(context);
+				if (sent.includes("You write one chapter card")) {
+					calls++;
+					return fauxAssistantMessage([fauxText(card)]);
+				}
+				used ||= sent.includes(CARD_SECRET);
+				if (!inspect) return fauxAssistantMessage([fauxText("ok")]);
+				inspect = false;
+				const code = "return await tools.roamkit__context__tools__inspect({})";
+				return fauxAssistantMessage([fauxToolCall("codemode", { code })], { stopReason: "toolUse" });
+			};
+			const ask = async (text: string) => {
+				h.respond(Array.from({ length: 20 }, () => step));
+				assert.equal((await h.ask(text, ctx)).status, "done");
+			};
+			for (let turn = 1; !used; turn++) {
+				assert.ok(turn < 40, `no chapter in a request, ${calls} calls`);
+				await ask(longTurn(turn));
+				await delay(100);
+			}
+			inspect = true;
+			await ask("inspect");
+			const result = h.results().at(-1);
+			assert.ok(result && !result.isError, result?.text);
+			const report = JSON.parse(result.text.slice(result.text.indexOf("{"))) as Status;
+			const historian = report.historian!;
+			const conv = await (await h.harness(ctx)).durable.root(ctx);
+			const chapters = (await conv.context(ctx)).entries.filter((e) => e.kind === "roamkit.context.chapter");
+			const ref = (await conv.agent(ctx)).model!;
+			const { attempts, failures, retryAt, inputTokens, outputTokens } = historian.budget;
+			assert.deepEqual([attempts, failures, retryAt], [calls, 0, 0]);
+			assert.deepEqual([historian.candidates, chapters.length, historian.used], [calls, calls, calls]);
+			assert.equal(historian.events.filter((e) => e.type === "committed").length, calls);
+			assert.equal(historian.events.at(-1)?.modelKey, `${ref.provider}/${ref.modelId}`);
+			// The faux provider reports four characters per token.
+			assert.equal(outputTokens, calls * Math.ceil(card.length / 4));
+			assert.ok(inputTokens > calls * 1_000, `${inputTokens}`);
+			assert.ok(historian.since! > 0);
+			for (const secret of [PROMPT_SECRET, CARD_SECRET]) assert.ok(!result.text.includes(secret), secret);
 		} finally {
 			await h.close(ctx);
 		}

@@ -12,6 +12,7 @@ import {
 	type CodeModeTool,
 	defineTool,
 	HarnessPlugins,
+	HeldThings,
 	SessionHarness,
 	switchedTools,
 	switchesTools,
@@ -19,6 +20,7 @@ import {
 import { ContextTools, SWITCHES } from "./contract.ts";
 import { Inspector } from "./own.ts";
 import { contextPlugin } from "./plugin.ts";
+import { withStoredModels } from "./settings-worker.ts";
 import { Engine } from "./src/engine.ts";
 import { history } from "./src/log.ts";
 import { formatSearchResult, historyRead, historySearch } from "./src/tools.ts";
@@ -92,6 +94,8 @@ export default defineFacet((host, self) => {
 		const harness = part.registry(SessionHarness);
 		const active = new Engine(() => harness.value);
 		current = active;
+		const held = part.registry(HeldThings);
+		active.stored = (config) => withStoredModels(config, held.value);
 		part.open(
 			async () => active,
 			async (e) => {

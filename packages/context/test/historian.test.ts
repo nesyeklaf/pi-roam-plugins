@@ -271,6 +271,53 @@ it("sizes the chunk to the listed model's window when few characters make a toke
 	assert.ok(!events.some((e) => e.type === "skipped"));
 });
 
+it("counts no call when the save before it failed", async () => {
+	const provider = answers();
+	const { go, historian, events } = setup(provider.stream, { onBudget: () => Promise.reject(new Error("disk")) });
+	await go();
+	assert.equal(provider.calls.length, 0);
+	const { attempts, failures, pausedBy } = historian.budget;
+	assert.deepEqual([attempts, failures, pausedBy], [0, 1, "storage"]);
+	assert.ok(!events.some((e) => e.type === "start"));
+});
+
+it("names what started a pause and drops the reason after a success", async (t) => {
+	t.mock.timers.enable({ apis: ["Date"] });
+	const failing = setup(answers(...times(3, failed("500"))).stream);
+	await failing.go();
+	assert.equal(failing.historian.budget.pausedBy, "failures");
+	assert.equal(restarted(failing.historian).budget.pausedBy, "failures");
+	t.mock.timers.setTime(120_000);
+	await failing.go({ streamSimple: answers().stream });
+	assert.ok(!("pausedBy" in failing.historian.budget));
+
+	const unsaved = setup(answers().stream, { onChapter: () => Promise.reject(new Error("disk")) });
+	await unsaved.go();
+	assert.equal(unsaved.historian.budget.pausedBy, "storage");
+
+	const stale = setup(answers().stream, { onChapter: async () => false });
+	for (let i = 0; i < 3; i++) await stale.go();
+	assert.equal(stale.historian.budget.pausedBy, "cancelled");
+
+	const unreadable = new BackgroundHistorian();
+	unreadable.restore({ version: 2 });
+	assert.equal(unreadable.budget.pausedBy, "unreadable");
+});
+
+it("shows a running call as running, not as a failure or a pause", async () => {
+	const provider = answers("hang");
+	const { run, historian } = setup(provider.stream);
+	historian.restore({ version: 1, attempts: 2, inputTokens: 0, outputTokens: 0, failures: 2, retryAt: 0 });
+	historian.startIfIdle(run);
+	await settled();
+	assert.equal(provider.calls.length, 1);
+	const { attempts, failures, retryAt, pausedBy } = historian.status;
+	assert.deepEqual([attempts, failures, retryAt, pausedBy], [3, 2, 0, undefined]);
+	// The stored state counts it, so that a restart now finds the pause.
+	assert.equal(historian.budget.failures, 3);
+	historian.abort();
+});
+
 it("has no usage total: many chapters in an hour, each range once, and success clears the failures", async (t) => {
 	t.mock.timers.enable({ apis: ["Date"] });
 	const provider = answers(failed("500"));

@@ -100,7 +100,7 @@ function entry(id: string, m: Message, calls: Map<string, ToolCallRef>): LogEntr
 	return { ...base, kind: m.role };
 }
 const idOf = (row: EntryRecord, i: number) => (i === 0 ? String(row.id) : `${row.id}.${i}`);
-const key = (m: Message) =>
+export const key = (m: Message) =>
 	`${m.role}:${m.timestamp}:${m.role === "toolResult" ? m.toolCallId : m.role === "assistant" ? (m.responseId ?? "") : ""}`;
 // Durable can reorder parallel results and move the baseline system message. Match
 // contributions, not raw array offsets. Native summaries/resets always stay in place.
@@ -118,21 +118,31 @@ export function bind(view: ContextView, messages: readonly Message[]) {
 	const calls = new Map<string, ToolCallRef>();
 	const entries: LogEntry[] = [];
 	let overheadChars = 0;
+	// Messages no entry holds, synthetic error results and what another plugin added, stay where they are.
+	let foreign = false;
 	const order = messages.map((m) => {
 		if (m.role === "system") {
 			overheadChars += JSON.stringify(m).length;
 			return null;
 		}
 		const id = ids.get(key(m))?.shift();
-		if (id === undefined && m.role === "toolResult" && m.isError) {
-			overheadChars += JSON.stringify(m.content).length;
-			return null;
-		}
-		if (id === undefined) throw new Error("Unmatched request message; keeping the native request.");
-		if (id === null) overheadChars += JSON.stringify(m.content).length;
+		if (id === undefined && !(m.role === "toolResult" && m.isError)) foreign = true;
+		if (id === undefined || id === null) overheadChars += JSON.stringify(m.content).length;
 		else entries.push(entry(id, m, calls));
-		return id;
+		return id ?? null;
 	});
+	// A request that also lacks a message of the view was built from another history, such as before a reset.
+	if (foreign) {
+		const given = messages.map(key);
+		const present = (m: Message) => {
+			const i = given.indexOf(key(m));
+			if (i < 0) return false;
+			given.splice(i, 1);
+			return true;
+		};
+		if (!entries.length || !view.messages.every((m) => m.role === "system" || present(m)))
+			throw new Error("Unmatched request message; keeping the native request.");
+	}
 	return { entries, order, overheadChars };
 }
 // Raw history is loaded only for explicit tools, never in the request hot path.

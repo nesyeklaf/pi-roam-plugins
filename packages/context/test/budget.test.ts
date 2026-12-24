@@ -110,25 +110,18 @@ it("uses the provider's count of this model's last request after a restart, neve
 	// Content the provider never saw is bounded, not scaled by what it did see.
 	const huge = branch(340_000, "z".repeat(100_000));
 	assert.ok(assess({ messages: huge.messages, limit, model: claude, view: huge.view }).tokens >= 390_000);
-	// After a cut the older part is smaller than what was counted: the measured density estimates it.
+	// After a cut the older part is smaller than what was counted: a smaller estimate, best by density, replaces it.
 	const reduced = [messages[1]!, messages[2]!];
-	assert.equal(providerCount(view, reduced, claude)!.source, "provider-usage");
+	assert.equal(providerCount(view, reduced, claude)!.source, "bound");
 	const calibrated = providerCount(view, reduced, claude, 0.3)!;
 	assert.equal(calibrated.source, "calibrated");
 	assert.ok(calibrated.tokens < 200);
 });
 
-it("drops the provider's count after an undo and before the newest head", () => {
+it("drops the provider's count of requests before the newest head", () => {
 	const { messages, view } = branch(340_000);
-	const row = (id: number, kind: string, data: unknown) =>
-		({ id, kind, data, conversationId: 1 }) as unknown as ContextView["entries"][number];
-	const undone = {
-		...view,
-		entries: [...view.entries, row(9, "roamkit.context.undo", {})],
-		contributions: [...view.contributions, []],
-	};
-	assert.equal(providerCount(undone, messages, claude), undefined);
-	const compacted = { ...view, head: row(5, "pi.compaction", {}) };
+	const marker = { id: 5, kind: "pi.compaction", head: 2, data: {}, conversationId: 1 };
+	const compacted = { ...view, head: marker as unknown as ContextView["entries"][number] };
 	assert.equal(providerCount(compacted, messages, claude), undefined);
 });
 
@@ -207,4 +200,215 @@ it("turns the paid historian off when pi-context.json is broken, and only then o
 	const engine = new Engine(() => undefined);
 	assert.equal(engine.config.historian.enabled, false);
 	assert.match(engine.settings.warning, /historian is off/);
+});
+
+/** A log of messages and bookkeeping records, with entry IDs 1, 2, ... */
+function logOf(...items: (Message | { kind: string; data: unknown })[]) {
+	const entries = items.map((item, i) => {
+		const row = "role" in item ? { kind: `pi.${item.role}`, data: {}, model: [item] } : item;
+		return { ...row, id: i + 1, conversationId: 1 } as unknown as ContextView["entries"][number];
+	});
+	const contributions = items.map((item) => ("role" in item ? [item] : []));
+	const messages = contributions.flat();
+	return { head: undefined, entries, contributions, messages } satisfies ContextView;
+}
+const at = (timestamp: number, message: Message): Message => ({ ...message, timestamp });
+const call = (i: number, name = "bash") =>
+	at(i, {
+		role: "assistant",
+		content: [{ type: "toolCall", id: `c${i}`, name, arguments: {} }],
+	} as unknown as Message);
+const output = (i: number, text: string, ...more: unknown[]) =>
+	({
+		role: "toolResult",
+		timestamp: i,
+		toolCallId: `c${i}`,
+		toolName: "bash",
+		isError: false,
+		content: [{ type: "text", text }, ...more],
+	}) as Message;
+const record = (kind: string, data: object) => ({ kind: `roamkit.context.${kind}`, data: { version: 2, ...data } });
+const pruneCut = (...ids: string[]) =>
+	record("cut", {
+		kind: "prune",
+		id: "p",
+		trigger: "warm-prune",
+		timestamp: 1,
+		snapshotEntryId: ids.at(-1),
+		tokensBefore: 1,
+		tokensAfter: 1,
+		pruned: ids.map((entryId) => ({ entryId, tokens: 3_000, reason: "old" })),
+	});
+/** `build` on a fresh engine, as after a restart. */
+function built(view: ContextView, model: Model<Api>, setup: (engine: Engine) => void = () => {}, required = 0) {
+	const engine = new Engine(() => undefined);
+	setup(engine);
+	const state = engine.state(1 as never);
+	return engine.build(view, view.messages, model, { state, required, now: 0, cacheCold: false });
+}
+
+it("keeps the provider's count over a lower bound, and scales the bound once a reduction followed", () => {
+	const old = user("x".repeat(320_000));
+	const view = logOf(old, at(1, answer(250_000, gpt)), at(2, user("y".repeat(60_000))));
+	const check = (messages: readonly Message[]) => assess({ messages, limit: 252_000, model: gpt, view });
+	const whole = check(view.messages);
+	assert.deepEqual([whole.source, whole.fits], ["provider-usage", false]);
+	assert.ok(whole.tokens >= 280_000 && whole.tokens < 281_000, String(whole.tokens));
+	assert.ok(tokenBound(view.messages) < 252_000, "the bound alone would have passed it");
+	// A tiny reduction must not hand the decision to a bound this content has already exceeded.
+	const trimmed = check([user("x".repeat(319_000)), ...view.messages.slice(1)]);
+	assert.ok(!trimmed.fits, String(trimmed.tokens));
+	assert.ok(check([user("short"), ...view.messages.slice(1)]).fits);
+});
+
+it("makes old images reducible after a switch to a model with a smaller window", () => {
+	const image = { type: "image", data: "", mimeType: "image/png" };
+	const shots = Array.from({ length: 50 }, (_, i) => i + 1);
+	const results = logOf(
+		user("goal"),
+		...shots.flatMap((i) => [call(i), output(i, "s".repeat(100), image), at(i, user(`next ${i}`))]),
+	);
+	const users = logOf(
+		user("goal"),
+		...shots.flatMap((i) => [
+			{ role: "user", timestamp: i, content: [{ type: "text", text: `shot ${i}` }, image] } as Message,
+			at(i, answer(0, claude)),
+		]),
+	);
+	for (const [view, kind] of [
+		[results, "prune"],
+		[users, "handoff"],
+	] as const) {
+		assert.ok(tokenBound(view.messages) > 252_000);
+		const result = built(view, gpt);
+		assert.ok(result.check.fits, JSON.stringify(result.check));
+		assert.deepEqual(
+			result.added.map((cut) => cut.kind),
+			[kind],
+		);
+		const sent = JSON.stringify(result.output);
+		assert.match(sent, kind === "prune" ? /history_read entryId=3\b/ : /entryId=\\?"2\\?"/);
+	}
+});
+
+it("keeps the provider's count across an undo instead of handing off", () => {
+	const view = logOf(
+		user("x".repeat(1_000_000)),
+		call(1),
+		output(1, "r".repeat(12_000)),
+		pruneCut("3"),
+		at(2, answer(260_000)),
+		record("undo", { timestamp: 2, undoneCutId: "p" }),
+		at(3, user("next")),
+	);
+	const plain = built(view, claude);
+	assert.deepEqual([plain.added.length, plain.check.fits, plain.check.source], [0, true, "provider-usage"]);
+	assert.ok(plain.check.tokens > 260_000 && plain.check.tokens < 280_000, String(plain.check.tokens));
+	// With the density this model showed, the restored output counts by that.
+	const measured = built(view, claude, (e) => e.state(1 as never).density.set("p/claude-test", 0.25));
+	assert.ok(measured.check.tokens < plain.check.tokens - 1_000, String(measured.check.tokens));
+});
+
+it("counts a shortened output once", () => {
+	const rounds = Array.from({ length: 8 }, (_, i) => i + 1);
+	const view = logOf(
+		user("goal"),
+		...rounds.flatMap((i) => [call(i), output(i, "line\n".repeat(8_000))]),
+		at(9, answer(240_000)),
+		at(10, user("next")),
+	);
+	const result = built(view, claude);
+	assert.ok(JSON.stringify(result.output).length < 100_000, "the outputs are shortened");
+	assert.equal(result.check.source, "provider-usage", "the request held them shortened already");
+	assert.ok(result.check.tokens > 240_000 && result.check.tokens < 241_000, String(result.check.tokens));
+	assert.equal(result.added.length, 0);
+});
+
+it("counts replacement text that the counted request already held only once", () => {
+	const handoff = record("cut", {
+		kind: "handoff",
+		id: "h",
+		trigger: "fallback-cut",
+		timestamp: 1,
+		snapshotEntryId: "3",
+		firstKeptEntryId: "3",
+		chapterIds: [],
+		tokensBefore: 1,
+		tokensAfter: 1,
+		handoffText: "H".repeat(40_000),
+	});
+	const view = logOf(
+		user("goal"),
+		at(1, answer(0)),
+		at(2, user("kept")),
+		handoff,
+		at(3, answer(200_000)),
+		at(4, user("next")),
+	);
+	const result = built(view, claude);
+	assert.ok(result.check.tokens < 200_100, String(result.check.tokens));
+	// Any replacement, also a kind this file does not know: it is whatever rendering the older log gives.
+	const card = at(5, user("C".repeat(40_000)));
+	const messages = [...view.messages, card];
+	const known = providerCount(view, messages, claude, undefined, (then) => [...then.messages, card])!;
+	assert.ok(known.tokens < 200_100, String(known.tokens));
+	assert.ok(providerCount(view, messages, claude)!.tokens > 220_000);
+});
+
+it("judges a request by the output its settings require", () => {
+	const view = logOf(user("go"));
+	const counted = (engine: Engine) => {
+		engine.counter = () => 345_000;
+	};
+	const plain = built(view, claude, counted);
+	assert.deepEqual([plain.limit, plain.check.fits], [380_000, true]);
+	const large = built(view, claude, counted, 64_000);
+	assert.deepEqual([large.limit, large.check.fits], [336_000, false]);
+});
+
+it("measures the density from an answered request and estimates a reduced one with it", () => {
+	const view = logOf(
+		user("goal"),
+		call(1),
+		output(1, "r".repeat(12_000)),
+		at(2, answer(300_000)),
+		pruneCut("3"),
+		at(3, user("next")),
+	);
+	const unmeasured = built(view, claude);
+	assert.equal(unmeasured.check.source === "calibrated", false);
+	const measured = built(view, claude, (engine) => {
+		const state = engine.state(1 as never);
+		const request = { key: "p/claude-test", task: 7, images: 0, chars: 1_000, chapters: [], bytes: 1_000 };
+		state.request = { ...request, head: undefined };
+		const usage = { input: 300, output: 1, cacheRead: 0, cacheWrite: 0 };
+		const api = { conversationId: 1, taskId: 7, now: () => 0 };
+		engine.response({ stopReason: "stop", usage } as never, api as never);
+		assert.equal(state.density.get("p/claude-test"), 0.3);
+	});
+	assert.equal(measured.check.source, "calibrated");
+	assert.ok(measured.check.tokens < 1_000, String(measured.check.tokens));
+});
+
+it("tells a forced reduction how full the budget really is", () => {
+	const turns = (n: number, size: number) =>
+		Array.from({ length: n }, (_, i) => [
+			at(i, { role: "assistant", content: [{ type: "text", text: "a".repeat(size) }] } as Message),
+			at(i, user(`continue ${i}`)),
+		]).flat();
+	const pressure = (result: ReturnType<typeof built>) => (result.view as { realPressure?: number }).realPressure;
+	// Only a model switch: the new model has counted nothing, and the estimate is about 80% of its budget.
+	const switched = built(logOf(user("goal"), ...turns(8, 90_000)), gpt);
+	assert.ok(switched.added.length > 0 && switched.check.fits);
+	assert.ok(pressure(switched)! < 0.95 && pressure(switched)! > 0.7, String(pressure(switched)));
+	// The provider's own count says the budget is full.
+	const counted = logOf(
+		user("goal"),
+		...turns(8, 90_000),
+		at(20, answer(251_000, gpt)),
+		at(21, user("n".repeat(60_000))),
+	);
+	const full = built(counted, gpt);
+	assert.ok(full.added.length > 0 && full.check.fits, JSON.stringify(full.check));
+	assert.ok(pressure(full)! > 1, String(pressure(full)));
 });

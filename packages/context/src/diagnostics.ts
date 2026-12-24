@@ -53,6 +53,9 @@ export function resolveHistorianLimits(
 	};
 }
 
+const PAUSE_REASONS = ["failures", "cancelled", "storage", "unreadable"] as const;
+export type PauseReason = (typeof PAUSE_REASONS)[number];
+
 /** Plain JSON. Persist it per conversation and hand it to `restore` after a restart. */
 export interface HistorianBudget {
 	readonly version: 1;
@@ -66,6 +69,8 @@ export interface HistorianBudget {
 	readonly retryAt: number;
 	/** Calls in a row whose result the session no longer wanted. */
 	readonly aborted?: number;
+	/** What set `retryAt`. Absent after a success. */
+	readonly pausedBy?: PauseReason;
 }
 
 /** `retryAt` of a state that could not be read: the latest valid `Date`, so no paid call follows. */
@@ -85,10 +90,11 @@ export const emptyBudget = (): HistorianBudget => ({
 export function parseBudget(value: unknown): HistorianBudget | undefined {
 	const saved = value as HistorianBudget | null | undefined;
 	if (saved?.version !== 1) return undefined;
-	const { attempts, inputTokens, outputTokens, failures, retryAt, aborted = 0 } = saved;
+	const { attempts, inputTokens, outputTokens, failures, retryAt, aborted = 0, pausedBy } = saved;
 	const counts = [attempts, inputTokens, outputTokens, failures, retryAt, aborted];
 	if (!counts.every((count) => Number.isFinite(count) && count >= 0)) return undefined;
-	return { version: 1, attempts, inputTokens, outputTokens, failures, retryAt, aborted };
+	const reason = pausedBy && PAUSE_REASONS.includes(pausedBy) ? { pausedBy } : {};
+	return { version: 1, attempts, inputTokens, outputTokens, failures, retryAt, aborted, ...reason };
 }
 
 /** How many events `BackgroundHistorian.events` keeps. */

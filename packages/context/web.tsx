@@ -24,6 +24,7 @@ import { ContextTools, SWITCHES } from "./contract.ts";
 import { Inspector, type Status, Stop, type StopReason } from "./own.ts";
 import css from "./pane.module.css";
 import { contextPlugin } from "./plugin.ts";
+import { HistorianModels, settingsMessages } from "./settings-page.tsx";
 import { UNTRUSTED_RETRY_AT } from "./src/diagnostics.ts";
 
 const messages = contextPlugin.messages({
@@ -55,9 +56,16 @@ const messages = contextPlugin.messages({
 		attempts: "Calls",
 		charged: "Reported usage",
 		chargedNote: "Totals for this conversation. Calls without reported usage add no tokens.",
-		failures: "Failed calls in a row",
+		off_models:
+			"The historian is off: the model list in the settings is unreadable or invalid. Correct it in the Pi Context settings.",
+		since: "Counted since",
+		failures: "Failures in a row",
 		retryAt: "Paused until",
-		untrusted: "Paused: the saved state is unreadable",
+		pauseReason: "Paused because",
+		pause_failures: "Calls failed repeatedly",
+		pause_cancelled: "Calls were cancelled repeatedly after history or model changes",
+		pause_storage: "A save failed",
+		pause_unreadable: "The saved state is unreadable",
 		candidates: "Chapter candidates",
 		used: "Chapters used in answered requests",
 		events: "Recent historian events",
@@ -123,9 +131,16 @@ const messages = contextPlugin.messages({
 		attempts: "Aufrufe",
 		charged: "Gemeldeter Verbrauch",
 		chargedNote: "Summen für dieses Gespräch. Aufrufe ohne gemeldeten Verbrauch zählen keine Tokens.",
-		failures: "Fehlgeschlagene Aufrufe in Folge",
+		off_models:
+			"Der Historian ist aus: die Modellliste in den Einstellungen ist nicht lesbar oder ungültig. Korrigiere sie in den Pi-Context-Einstellungen.",
+		since: "Gezählt seit",
+		failures: "Fehler in Folge",
 		retryAt: "Pausiert bis",
-		untrusted: "Pausiert: gespeicherter Stand nicht lesbar",
+		pauseReason: "Grund der Pause",
+		pause_failures: "Aufrufe sind wiederholt fehlgeschlagen",
+		pause_cancelled: "Aufrufe wurden nach Änderungen an Verlauf oder Modell wiederholt abgebrochen",
+		pause_storage: "Ein Speichern ist fehlgeschlagen",
+		pause_unreadable: "Der gespeicherte Stand ist nicht lesbar",
 		candidates: "Mögliche Kapitel",
 		used: "In beantworteten Anfragen genutzte Kapitel",
 		events: "Letzte Historian-Ereignisse",
@@ -187,7 +202,7 @@ function StopNotice({ reason }: { reason: StopReason }) {
 const StopRow = ({ entry }: EntryRendererProps<{ reason: StopReason }>) => <StopNotice reason={entry.data.reason} />;
 function Historian({ historian }: { historian: NonNullable<Status["historian"]> }) {
 	const { t } = useMessages(messages);
-	const { budget, events, candidates, used } = historian;
+	const { budget, events, since, off, candidates, used } = historian;
 	const n = (v: number) => v.toLocaleString();
 	const tokens = (input?: number, output?: number) =>
 		[input !== undefined && `${n(input)} ${t("input")}`, output !== undefined && `${n(output)} ${t("output")}`]
@@ -202,21 +217,25 @@ function Historian({ historian }: { historian: NonNullable<Status["historian"]> 
 		// Storage failures carry no duration: they are not a provider call.
 		return type === "response" || type === "failed" ? t("unreported") : "";
 	};
+	const unreadable = budget.retryAt === UNTRUSTED_RETRY_AT;
+	const paused = unreadable || budget.retryAt > Date.now();
+	const reason = unreadable ? "unreadable" : budget.pausedBy;
 	const rows: [string, string][] = [
+		...(since ? [[t("since"), new Date(since).toLocaleString()] as [string, string]] : []),
 		[t("attempts"), n(budget.attempts)],
 		[t("charged"), tokens(budget.inputTokens, budget.outputTokens)],
 		[t("failures"), n(budget.failures)],
-		...(budget.retryAt === UNTRUSTED_RETRY_AT
-			? [[t("untrusted"), ""] as [string, string]]
-			: budget.retryAt > Date.now()
-				? [[t("retryAt"), new Date(budget.retryAt).toLocaleTimeString()] as [string, string]]
-				: []),
+		...(paused && !unreadable
+			? [[t("retryAt"), new Date(budget.retryAt).toLocaleTimeString()] as [string, string]]
+			: []),
+		...(paused && reason ? [[t("pauseReason"), t(`pause_${reason}`)] as [string, string]] : []),
 		[t("candidates"), n(candidates)],
 		[t("used"), n(used)],
 	];
 	return (
 		<section>
 			<strong>{t("historian")}</strong>
+			{off && <p>{t("off_models")}</p>}
 			{rows.map(([label, value]) => (
 				<div key={label}>
 					<span>{label}</span>
@@ -357,7 +376,8 @@ function Report({ api, conversation }: { api: Access<typeof Inspector, "configur
 	);
 }
 export default defineFacet((_host, self) => {
-	self.contribute(Translations, messages.translations);
+	// Only one contribution is allowed.
+	self.contribute(Translations, [...messages.translations, ...settingsMessages.translations]);
 	entryRenderer(self, Stop, StopRow);
 	const title = messages.message("title");
 	self.contribute(SessionParts, [sidePart({ token, title, icon: HistoryIcon, component: Pane })]);
@@ -367,6 +387,7 @@ export default defineFacet((_host, self) => {
 		makeRow: CheckRow,
 		note: messages.message("note"),
 		hiddenLine: messages.message("hidden"),
+		more: HistorianModels,
 		switches: SWITCHES,
 		labels: {
 			history_read: { label: messages.message("read") },

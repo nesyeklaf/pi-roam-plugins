@@ -26,7 +26,10 @@ export type Status = {
 	historian?: {
 		events: readonly HistorianEvent[];
 		budget: HistorianBudget;
-		/** Counts of the current worker. */
+		/** Since when the totals of `budget` and the two counts add up, across restarts. */
+		since?: number | undefined;
+		/** Set while the model order stored in the settings turns the historian off: unreadable or invalid. */
+		off?: "stored-models" | undefined;
 		candidates: number;
 		used: number;
 	};

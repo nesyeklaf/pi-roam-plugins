@@ -12,6 +12,8 @@ export const HISTORIAN_KIND = "roamkit.context.historian";
 const USED_ID_LIMIT = 200;
 
 export interface HistorianLog {
+	/** Since when this log and the budget count. */
+	readonly since?: number;
 	readonly events: readonly HistorianEvent[];
 	/** Distinct chunks that were ready for a chapter, and the first entry of the newest one. */
 	readonly candidates: number;
@@ -21,7 +23,14 @@ export interface HistorianLog {
 	readonly usedIds: readonly string[];
 }
 
-export const emptyLog = (): HistorianLog => ({ events: [], candidates: 0, candidate: "", used: 0, usedIds: [] });
+export const emptyLog = (): HistorianLog => ({
+	since: Date.now(),
+	events: [],
+	candidates: 0,
+	candidate: "",
+	used: 0,
+	usedIds: [],
+});
 
 export const withEvent = (log: HistorianLog, event: HistorianEvent): HistorianLog => ({
 	...log,
@@ -73,8 +82,15 @@ export async function loadLog(conv: Conversation, ctx: Context) {
 			// An unreadable newest record must not fall back to an older one or to none: that could lift a pause.
 			if (data?.version !== VERSION || !Array.isArray(data.events) || !Array.isArray(data.usedIds))
 				return { log: emptyLog(), budget: undefined };
-			const { events, candidates, candidate, used, usedIds } = data;
-			const log: HistorianLog = { events, candidates, candidate, used, usedIds };
+			const { since, events, candidates, candidate, used, usedIds } = data;
+			const log: HistorianLog = {
+				...(Number.isFinite(since) && { since: since as number }),
+				events,
+				candidates,
+				candidate,
+				used,
+				usedIds,
+			};
 			return { log, budget: parseBudget(data.budget) };
 		}
 		cursor = page.next;
