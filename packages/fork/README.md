@@ -94,7 +94,7 @@ The tests check that forks stay private, preserve context boundaries across page
 
 ## Credits
 
-Adapted by nesyeklaf from [David Gasquez’s Duplicate Session](https://github.com/davidgasquez/dotfiles/tree/a8b052b9e5728ee83f5f143e302048e433b98649/modules/agents/pi-roam/plugins/duplicate-session).
+Fork from here is a hard fork of [David Gasquez’s Duplicate Session](https://github.com/davidgasquez/dotfiles/tree/a8b052b9e5728ee83f5f143e302048e433b98649/modules/agents/pi-roam/plugins/duplicate-session). I maintain it independently so I can keep developing message-level forks.
 
 ## License
 

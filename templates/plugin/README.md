@@ -60,7 +60,7 @@ TODO: Describe what the tests verify and how to enable browser tests if applicab
 
 ## Credits
 
-TODO: Name the authors and link to any code you adapted. Keep the original copyright notices.
+TODO: Credit the original authors and link to their work. For a hard fork, name the upstream plugin and explain why you maintain the fork independently. Keep the original copyright notices.
 
 ## License
 
