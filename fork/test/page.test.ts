@@ -63,6 +63,19 @@ it("forks from both authors without touching the original", { skip: BROWSER_SKIP
 		const reply = "[data-transcript-answer-foot] [data-fork-entry]";
 		const prompt = '[data-transcript-user="own"] [data-fork-entry]';
 		await browser.wait(`document.querySelector('${reply}') && !!document.querySelector('${prompt}')`);
+		// Match the native quote action, including the hover background and tooltip trigger.
+		for (const selector of [reply, prompt]) {
+			assert.ok(
+				await browser.evaluate(`(() => {
+				const quote = document.querySelector('[data-transcript-quote]');
+				const fork = document.querySelector('${selector}');
+				return fork.dataset.density === quote.dataset.density &&
+					fork.offsetWidth === quote.offsetWidth && fork.offsetHeight === quote.offsetHeight &&
+					fork.hasAttribute('data-base-ui-tooltip-trigger');
+			})()`),
+				selector,
+			);
+		}
 		await browser.click(reply);
 		await browser.wait(
 			`document.querySelector('[data-coding-row][aria-current="page"]')?.innerText.includes('Fork of My session')`,

@@ -1,4 +1,4 @@
-import { IconButton } from "@earendil-works/elanor-react";
+import { IconButton, Tooltip } from "@earendil-works/elanor-react";
 import { defineFacet, type SessionId, Translations } from "@earendil-works/pi-roam/v1";
 import type { ConversationKey } from "@earendil-works/pi-roam/v1/harness";
 import {
@@ -9,6 +9,7 @@ import {
 	useLinks,
 	useMe,
 	useMessages,
+	useNarrowViewport,
 } from "@earendil-works/pi-roam/v1/web";
 import { useSessionAgent } from "@earendil-works/pi-roam/v1/web/sessions";
 import { type ComposerButtonProps, composerPart } from "@earendil-works/pi-roam/v1/web/transcript";
@@ -41,6 +42,7 @@ function Buttons({ session, conversation }: { session: SessionId; conversation: 
 	const [rows, setRows] = useState<Target[]>([]);
 	const host = useHost();
 	const links = useLinks();
+	const narrow = useNarrowViewport();
 	const { t } = useMessages(messages);
 	const action = useAction();
 	const agent = useSessionAgent(session, ["main", "conversations"]);
@@ -84,18 +86,26 @@ function Buttons({ session, conversation }: { session: SessionId; conversation: 
 			{ready &&
 				rows.map(({ node, entry }) =>
 					createPortal(
-						<IconButton
-							data-fork-entry={entry}
-							className={styles.button}
-							hierarchy="tertiary"
-							density="default"
-							title={t("fork")}
-							aria-label={t("fork")}
-							disabled={action.pending}
-							onClick={() => void branch(entry)}
-						>
-							<CallSplitIcon />
-						</IconButton>,
+						<Tooltip.Root disabled={narrow}>
+							<Tooltip.Trigger
+								render={
+									<IconButton
+										data-fork-entry={entry}
+										className={styles.button}
+										aria-label={t("fork")}
+										disabled={action.pending}
+										onClick={() => void branch(entry)}
+									>
+										<CallSplitIcon />
+									</IconButton>
+								}
+							/>
+							<Tooltip.Portal>
+								<Tooltip.Positioner>
+									<Tooltip.Popup>{t("fork")}</Tooltip.Popup>
+								</Tooltip.Positioner>
+							</Tooltip.Portal>
+						</Tooltip.Root>,
 						node,
 						String(entry),
 					),
