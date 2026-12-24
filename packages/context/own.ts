@@ -3,7 +3,13 @@ import { ConversationKey } from "@earendil-works/pi-roam/v1/harness";
 import { contextPlugin } from "./plugin.ts";
 import type { HistorianBudget, HistorianEvent } from "./src/diagnostics.ts";
 import type { TokenBreakdown } from "./src/types.ts";
+/** Why Pi Context ended a request without sending it. */
+export type StopReason = "too-large" | "unverifiable" | "history-changed" | "summary-failed" | "overflow";
+/** A transcript entry without a model message: the person sees it, no model request and no history search holds it. */
+export const Stop = contextPlugin.entry<{ version: 2; timestamp: number; reason: StopReason }>("stop");
 export type Status = {
+	/** Set until a later request is sent. */
+	stop?: StopReason | undefined;
 	model: string;
 	max: number;
 	tokens: TokenBreakdown;

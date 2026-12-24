@@ -29,6 +29,35 @@ Fingerprint: `cat generation.js compaction.js scheduler.js | sha256sum` in `pi-d
 
 Waiting for `abortTask` with a context that the abort does not cancel deadlocks the hook. If the abort itself fails, the hook holds the request until the user aborts it. Not proven: a restart while a request is held, and real providers.
 
+## Full run
+
+At the commit that adds this section: `npm run check` clean, `npm test` 122 of 122 on npm 1.11.0 and on `main-35a7bfff`, `npm run test:page` 2 of 2.
+
+## 2.2 Notebook
+
+`test/durability.test.ts`: reading, writing and inspecting agree on one note after repeated native compaction, a restart and a reset.
+
+## 3.1 and 3.3 to 3.5 Send check
+
+`test/budget.test.ts` and `test/compaction.test.ts`, with a provider that counts requests.
+
+| Blocking threshold case | Summary requests | Main requests |
+| --- | ---: | ---: |
+| Projection fits | 0 | 1 |
+| Only the native summary fits | 1 | 1 |
+| Neither fits | 0 | 0 |
+| Summary fails or is not enough | 1 | 0 |
+
+A real overflow gets at most one safe recovery. A stop shows its reason in the conversation and in the side pane; the model does not see it.
+
+Limits: neither the host nor pi-ai offers an offline token count. Without a provider count the check assumes one token per two UTF-8 bytes, which very dense text can exceed. A hook cannot see the native summary cap, so both builds use the model's maximum output; npm caps lower, so a summary that would fit can be declined there. A restart during a failing summary loses its notice.
+
+## 5.1, 5.2, 5.4 and 5.6 Historian
+
+`test/historian.test.ts`, `test/policy.test.ts`, `test/wiring.test.ts` and `test/cycle.test.ts`. An independent review of commit `437baca` showed six paid calls across six restarts without a pause. The failure and the pause are now saved before each call. A run stops after three failed calls, unlisted models are never called, and an invalid configuration turns the historian off. Three cancelled calls in a row also start a pause. A failed save pauses at once, because repeating the call would be paid again.
+
+Possible cause of the missing chapters in 0.1.0: it capped the output at 1,800 tokens, which on models that think also has to cover the thinking, and discarded truncated answers. This is unproven until task 5.9.
+
 ## 3.2 and 4.1 to 4.3 Handoffs
 
 `test/safety.test.ts` and `test/handoff.test.ts`, 15 of 15, partly in the real harness, with a working and a failing historian. A chapter left out for size now counts as a gap. A gap names topics, files and the entry range. Known limit: without a historian, open work that only an older assistant message mentions appears only as a gap.

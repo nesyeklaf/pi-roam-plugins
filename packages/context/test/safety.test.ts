@@ -1,9 +1,19 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import type { ContextView, EntryRecord, Message } from "@earendil-works/pi-roam/v1/worker";
+import {
+	type Api,
+	type ContextView,
+	type ConversationId,
+	type EntryRecord,
+	fauxAssistantMessage,
+	fauxText,
+	type Message,
+	type Model,
+} from "@earendil-works/pi-roam/v1/worker";
 import { coveredEnd, uncoveredRanges } from "../src/coverage.ts";
-import { buildHandoffCut, selectNextChapterChunk } from "../src/historian.ts";
-import { resolveConfig } from "../src/policy.ts";
+import { Engine } from "../src/engine.ts";
+import { buildHandoffCut, fitToBudget, runChapterCall, selectNextChapterChunk } from "../src/historian.ts";
+import { createCalibration, resolveConfig } from "../src/policy.ts";
 import { type CutRecord, PI_CONTEXT_SCHEMA_VERSION as version } from "../src/types.ts";
 import { advance, loadScope, project, render } from "../src/view.ts";
 
@@ -238,7 +248,7 @@ it("names every range when there are more gaps than it lists", () => {
 	const messages = [...Array.from({ length: 80 }, (_, i) => user(`request ${i + 1}`)), user("last")];
 	const chapters = Array.from({ length: 30 }, (_, i) => card(2 * i + 2, 2 * i + 2));
 	const scope = loadScope(context(messages), messages, model, small, false);
-	const text = fallbackText({ ...scope, chapters });
+	const text = fallbackText({ ...scope, chapters, maxContext: 200_000 });
 	const gaps = text.split("## Archived and not summarized here, by entryId\n")[1]?.split("\n") ?? [];
 	assert.equal(gaps.length, 21);
 	assert.match(gaps[0] ?? "", /^1 to 23: .*\(12 older gaps and what lies between them\)$/);
@@ -305,4 +315,76 @@ it("keeps the call of a result when the provider reuses call IDs", () => {
 	const out = render(messages, view);
 	assertPaired(out);
 	assert.match(JSON.stringify(out), /first result/);
+});
+
+it("keeps preparing chapters while an undone cut holds further cuts", () => {
+	const messages = [user("goal"), ...chatter(8), user("last question")];
+	const scope = { ...loadScope(context(messages), messages, model, small, false), maxContext: 45_000 };
+	const { total } = project(scope).tokens;
+	assert.ok(total > 0.5 * scope.maxContext && total < 0.9 * scope.maxContext);
+	const cut = { kind: "prune", id: "u", tokensBefore: total, pruned: [] } as unknown as CutRecord;
+	const { added, chunk } = advance({ ...scope, cuts: [cut], undone: new Set(["u"]) }, 1);
+	assert.deepEqual(added, []);
+	assert.ok(chunk);
+});
+
+const crowded = () => [
+	user("goal: serve the app on port 7"),
+	...Array.from({ length: 30 }, (_, i) => [
+		user(`request ${i} ${"detail ".repeat(600)}`),
+		assistant(long, `c${i}`),
+		result(`c${i}`, `failure ${i} ${"trace ".repeat(400)}`, true),
+	]).flat(),
+	user("correction: use port 8, not 7"),
+	assistant(long),
+	user("latest: run the port test"),
+];
+for (const window of [32_000, 64_000]) {
+	it(`fits a handoff into a ${window} window and keeps the latest message and the correction`, () => {
+		const engine = Object.assign(new Engine(() => undefined), { config: resolveConfig() });
+		const target = { id: "claude-test", provider: "p", contextWindow: window, maxTokens: 4_000 } as Model<Api>;
+		const messages = crowded();
+		const state = engine.state(1 as ConversationId);
+		const options = { state, required: 0, now: 1, cacheCold: false };
+		const { output, check, limit } = engine.build(context(messages), messages, target, options);
+		assert.ok(check.fits, `${check.tokens} of ${limit}`);
+		const sent = JSON.stringify(output);
+		assert.match(sent, /latest: run the port test/);
+		assert.match(sent, /correction: use port 8, not 7/);
+		assertPaired(output);
+	});
+}
+
+it("changes nothing for the working budgets of 272k and 400k windows", () => {
+	const messages = crowded();
+	const scope = loadScope(context(messages), messages, model, resolveConfig(), false);
+	for (const maxContext of [252_000, 380_000]) {
+		assert.deepEqual(fitToBudget(scope.config, maxContext), scope.config);
+		const unlimited = fallbackText({ ...scope, maxContext: Number.POSITIVE_INFINITY });
+		assert.equal(fallbackText({ ...scope, maxContext }), unlimited);
+	}
+});
+
+it("says on the card which messages the historian read only in part", async () => {
+	const config = resolveConfig({ historian: { chunkTokens: 4_000 } });
+	const entry = (id: string, kind: "user" | "tool-result", chars: number) =>
+		({ id, parentId: null, timestamp: 0, kind, text: "x".repeat(chars) }) as const;
+	const entries = [entry("1", "user", 10_000), entry("2", "tool-result", 20_000), entry("3", "user", 100)];
+	const cal = createCalibration();
+	const chunk = selectNextChapterChunk({
+		entries,
+		chapters: [],
+		protectedTailIds: new Set(),
+		config,
+		cal,
+		flush: true,
+	});
+	assert.ok(chunk);
+	const target = { id: "claude-test", provider: "p", contextWindow: 200_000, maxTokens: 8_000 } as Model<Api>;
+	const streamSimple = () => ({ result: async () => fauxAssistantMessage([fauxText("- card")]) });
+	const run = { config, cal, streamSimple: streamSimple as never };
+	const written = await runChapterCall(run, target, chunk);
+	assert.match(written.text, /^- card\nPartly covered, entryId 1: .*history_read/);
+	const whole = await runChapterCall(run, target, { ...chunk, partialIds: [] });
+	assert.equal(whole.text, "- card");
 });

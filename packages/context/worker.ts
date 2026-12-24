@@ -20,9 +20,7 @@ import { ContextTools, SWITCHES } from "./contract.ts";
 import { Inspector } from "./own.ts";
 import { contextPlugin } from "./plugin.ts";
 import { Engine } from "./src/engine.ts";
-import { modelFamily } from "./src/historian.ts";
 import { history } from "./src/log.ts";
-import { resolveMaxContext } from "./src/policy.ts";
 import { formatSearchResult, historyRead, historySearch } from "./src/tools.ts";
 
 const count = (max = 1e9) => opt(int({ min: 1, max }));
@@ -110,18 +108,7 @@ export default defineFacet((host, self) => {
 						afterResponse: (message, api) => active.response(message, api),
 					}),
 					hook(CompactionTask, {
-						beforeCompact: async ({ reason }, api, ctx) => {
-							// A native threshold is calculated before beforeRequest, using the unprojected log.
-							// Do not intercept explicit compactions or real provider overflows.
-							if (reason !== "threshold" || !harness.value) return;
-							const ref = (await api.agent(ctx)).model;
-							const m = ref && api.models.getModel(ref.provider, ref.modelId);
-							if (
-								m &&
-								resolveMaxContext(active.config, modelFamily(m), m.contextWindow) > active.config.tailTokens * 2
-							)
-								return { kind: "decline" as const };
-						},
+						beforeCompact: (compaction, api, ctx) => active.beforeCompact(compaction, api, ctx),
 					}),
 				],
 			}),

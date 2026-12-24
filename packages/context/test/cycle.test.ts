@@ -68,7 +68,8 @@ it("writes a chapter card in the background and hands it off after a worker rest
 				for (let i = 0; i < 25 && (await cards()).length === 0; i++) await delay(20);
 			}
 			const card = (await cards())[0];
-			assert.equal(card.text, CARD);
+			// Its long turns are clipped in the historian prompt, which the card says.
+			assert.ok(card.text.startsWith(`${CARD}\nPartly covered, entryId `), card.text);
 			assert.ok(historianCalls > 0);
 			assert.deepEqual(await handoffs(), [], "the handoff must come after the restart");
 			assert.ok(!request.includes(CARD));

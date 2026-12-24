@@ -58,7 +58,6 @@ export interface HistorianConfig {
 	readonly maxOutputTokens: number;
 	/** Ordered model ids by session provider. No other model is called; without a list only the session's model. */
 	readonly modelByProvider: Readonly<Record<string, readonly string[]>>;
-	readonly allowCrossProviderFallback: false;
 }
 
 /** Ratios are fractions of the resolved max context. */

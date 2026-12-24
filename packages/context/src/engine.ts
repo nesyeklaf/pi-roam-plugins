@@ -5,38 +5,66 @@ import { BACKGROUND_CONTEXT, type Context } from "@earendil-works/pi-roam/v1";
 import type {
 	Api,
 	AssistantMessage,
+	ContextView,
 	Conversation,
 	ConversationId,
 	HookApi,
 	Message,
 	Model,
 	Models,
+	TaskId,
 	Tx,
 } from "@earendil-works/pi-roam/v1/worker";
+import { LiveDoc } from "@earendil-works/pi-roam/v1/worker";
 import type { OpenHarness } from "@earendil-works/pi-roam/v1/worker/harness";
-import type { Status } from "../own.ts";
+import { type Status, Stop, type StopReason } from "../own.ts";
+import {
+	assess,
+	type Counter,
+	measure,
+	type OutputOptions,
+	pendingSystem,
+	requiredOutput,
+	sendLimit,
+	summaryRequestBound,
+} from "./budget.ts";
 import { BackgroundHistorian, type ChunkInput, modelFamily, selectNextChapterChunk } from "./historian.ts";
 import { append, artifacts, contextWithNotebook } from "./log.ts";
+import type { ContextConfigInput } from "./policy.ts";
 import * as policy from "./policy.ts";
 import { commitAt, emptyLog, loadLog, saveLog, sentChapters, withEvent, withUsed } from "./record.ts";
+import { stopTask } from "./stop.ts";
 import { applyNotebookAction } from "./tools.ts";
-import { type TokenCalibration, PI_CONTEXT_SCHEMA_VERSION as version } from "./types.ts";
+import { type ContextConfig, type TokenCalibration, PI_CONTEXT_SCHEMA_VERSION as version } from "./types.ts";
 import { advance, loadScope, project, render } from "./view.ts";
 
 type ModelInfo = Pick<Model<Api>, "id" | "provider" | "contextWindow">;
+/** What the hook API carries beyond its v1 type: it is the task runtime. */
+type Runtime = HookApi & { readonly settings?: { readonly stream?: OutputOptions } };
 const keyOf = (m: ModelInfo) => `${m.provider}/${m.id}`;
-function settings() {
+/** Only a missing file means defaults: a broken one may have turned the paid historian off. */
+function settings(): { config: ContextConfig; warning: string } {
 	try {
-		return policy.resolveConfig(JSON.parse(readFileSync(join(homedir(), ".pi", "agent", "pi-context.json"), "utf8")));
+		const text = readFileSync(join(homedir(), ".pi", "agent", "pi-context.json"), "utf8").replace(/^\uFEFF/, "");
+		const input = JSON.parse(text) as ContextConfigInput | null;
+		const config = policy.resolveConfig(input);
+		// The policy turns the historian off for settings it cannot follow; only the file says whether that was asked for.
+		if (input === null || (!config.historian.enabled && input.historian?.enabled !== false))
+			throw new Error("not the expected shape");
+		return { config, warning: "" };
 	} catch (error) {
-		if ((error as NodeJS.ErrnoException).code !== "ENOENT")
-			console.warn("Pi Context: invalid or unreadable pi-context.json, using defaults");
-		return policy.resolveConfig();
+		if ((error as NodeJS.ErrnoException).code === "ENOENT") return { config: policy.resolveConfig(), warning: "" };
+		const warning = "pi-context.json is unreadable or invalid: the historian is off until you fix it and reload.";
+		console.warn(`Pi Context: ${warning}`);
+		return { config: policy.resolveConfig({ historian: { enabled: false } }), warning };
 	}
 }
 class State {
 	historian = new BackgroundHistorian();
 	calibrated = new Map<string, TokenCalibration>();
+	/** Tokens per byte the provider last reported, by model. */
+	density = new Map<string, number>();
+	stopped?: StopReason | undefined;
 	request?: {
 		key: string;
 		chars: number;
@@ -45,6 +73,8 @@ class State {
 		head: number | undefined;
 		/** Chapter cards the request holds. */
 		chapters: readonly string[];
+		/** UTF-8 size of the request, for the density the provider's count shows. */
+		bytes?: number;
 	};
 	conv?: Conversation;
 	log = emptyLog();
@@ -73,10 +103,13 @@ class State {
 	}
 }
 export class Engine {
-	readonly config = settings();
+	readonly settings = settings();
+	readonly config = this.settings.config;
 	readonly states = new Map<ConversationId, State>();
 	readonly open: () => OpenHarness | undefined;
 	closed = false;
+	/** A trustworthy token count, where one exists. The hosts offer none offline; tests inject one. */
+	counter?: Counter;
 	constructor(open: () => OpenHarness | undefined) {
 		this.open = open;
 	}
@@ -126,18 +159,100 @@ export class Engine {
 				state.warning = "Historian diagnostics could not be saved.";
 			});
 	}
+	/** The request as the cuts would leave it, and whether it may be sent. Changes nothing. */
+	build(
+		context: ContextView,
+		messages: readonly Message[],
+		model: Model<Api>,
+		options: {
+			state: State;
+			required: number;
+			now: number;
+			cacheCold: boolean;
+			cwd?: string | undefined;
+		},
+	) {
+		const { state, required, now, cacheCold, cwd } = options;
+		const config = this.config;
+		const key = keyOf(model);
+		const limit = sendLimit(config, modelFamily(model), model.contextWindow, required);
+		const scope = loadScope(context, messages, model, config, cacheCold, state.calibrated.get(key), cwd);
+		const check = (output: readonly Message[]) =>
+			assess({
+				messages: output,
+				limit,
+				model,
+				view: context,
+				counter: this.counter,
+				density: state.density.get(key),
+			});
+		const run = (input: typeof scope) => {
+			const result = advance(input, now);
+			const output = render(messages, result.view);
+			return { ...result, output, check: check(output), limit };
+		};
+		const first = run(scope);
+		if (first.check.fits) return first;
+		// Too large although the estimate may be low: reduce again as if the estimate were the counted size.
+		const chars = first.view.tokens.total / first.view.cal.tokensPerChar;
+		const tokensPerChar = Math.max(first.check.tokens / chars, scope.cal.tokensPerChar);
+		const maxContext = Math.min(scope.maxContext, limit);
+		const forced = run({ ...scope, maxContext, cal: { ...scope.cal, tokensPerChar } });
+		return forced.check.fits ? forced : first;
+	}
+	/**
+	 * `beforeRequest`. Returns only a checked request. Every other path evaluates once more and then ends the generation:
+	 * returning nothing or throwing would let the host send the original messages.
+	 */
 	async prepare(messages: readonly Message[], api: HookApi, ctx: Context) {
 		const state = this.state(api.conversationId);
 		state.request = undefined;
+		let reason: StopReason | undefined;
+		for (let attempt = 0; attempt < 2; attempt++) {
+			let failure: StopReason = "unverifiable";
+			try {
+				const result = await this.evaluate(state, messages, api, ctx);
+				if (typeof result !== "string") {
+					state.stopped = undefined;
+					return result;
+				}
+				failure = result;
+			} catch (error) {
+				if (ctx.abortSignal?.aborted) throw error;
+				console.warn("Pi Context: could not check the request:", (error as Error).message);
+			}
+			// A changed history explains the binding failure the second pass then runs into.
+			if (reason !== "history-changed") reason = failure;
+		}
+		await this.record(state, api.conversationId, reason!, ctx);
+		return stopTask(this.open()?.durable, api.taskId, ctx);
+	}
+	async evaluate(
+		state: State,
+		messages: readonly Message[],
+		api: HookApi,
+		ctx: Context,
+	): Promise<{ messages: Message[] } | StopReason> {
+		const conv = await this.conversation(api.conversationId, ctx);
 		const agent = await api.agent(ctx);
-		const ref = agent.model;
+		// The generation sends to the model it pinned when it prepared, whatever the agent says by now.
+		const pinned = (await this.open()?.durable.getTask(api.taskId, ctx))?.state as
+			| {
+					checkpoint?: {
+						model?: { provider: string; modelId: string };
+						thinkingLevel?: string;
+						streamOptions?: OutputOptions;
+					};
+			  }
+			| undefined;
+		const request = pinned?.checkpoint;
+		const ref = request?.model ?? agent.model;
 		const models = api.models;
 		const model = ref && models.getModel(ref.provider, ref.modelId);
-		if (!model) return;
+		if (!model) return "unverifiable";
 		const key = keyOf(model);
 		const family = modelFamily(model);
 		const config = this.config;
-		const conv = await this.conversation(api.conversationId, ctx);
 		return state.serialize(async () => {
 			// Without the saved budget no historian run may start; the request itself goes on.
 			const restored = await this.restore(state, conv, ctx).then(
@@ -160,14 +275,23 @@ export class Engine {
 				currentModelKey: key,
 				cacheTtlMs: policy.resolveCacheTtlMs(config, family),
 			});
-			const scope = loadScope(context, messages, model, config, cacheCold, state.calibrated.get(key), agent.cwd);
-			const { view, chunk, added } = advance(scope, now);
-			const output = render(messages, view);
+			const required = requiredOutput(
+				request?.streamOptions ?? (api as Runtime).settings?.stream,
+				request?.thinkingLevel ?? agent.thinkingLevel,
+			);
+			const { view, chunk, added, output, check } = this.build(context, messages, model, {
+				state,
+				required,
+				now,
+				cacheCold,
+				cwd: agent.cwd,
+			});
+			if (!check.fits) return "too-large";
 			const write = async (tx: Tx) => {
 				for (const cut of added) await append(tx, conv.id, "cut", cut);
 			};
-			// A reset or compaction since the read: send the messages as they are.
-			if (added.length && !(await commitAt(conv, head, write, ctx))) return;
+			// Also without cuts: a reset or compaction since the read leaves the checked messages behind.
+			if (!(await commitAt(conv, head, write, ctx))) return "history-changed";
 			const images = policy.estimateMessageTokens(
 				"",
 				view.cal,
@@ -180,11 +304,100 @@ export class Engine {
 				chars: (view.tokens.total - images) / view.cal.tokensPerChar,
 				head,
 				chapters: sentChapters(view, output),
+				bytes: measure(output).bytes,
 			};
 			state.conv = conv;
-			if (chunk && restored && !this.closed) this.schedule(state, conv, models, model, chunk);
+			try {
+				if (chunk && restored && !this.closed) this.schedule(state, conv, models, model, chunk);
+			} catch {
+				state.warning = "Historian unavailable; the fallback remains enabled.";
+			}
 			return { messages: output };
 		});
+	}
+	/** Best effort: the reason shows in the transcript, and in the Inspector also when saving it fails. */
+	async record(state: State, id: ConversationId, reason: StopReason, ctx: Context) {
+		state.stopped = reason;
+		try {
+			const conv = await this.conversation(id, ctx);
+			const data = { version, timestamp: Date.now(), reason };
+			await conv.commit((tx) => tx.appendEntry(conv.id, { kind: Stop.kind, data }), ctx);
+		} catch (error) {
+			console.warn(`Pi Context: could not save why the request ended (${reason}):`, (error as Error).message);
+		}
+	}
+	/**
+	 * `beforeCompact`. The host does not come back after a decline, so this decides on the same check as the request
+	 * itself. A failure here must decline, not throw: a throwing hook lets the summary run.
+	 */
+	async beforeCompact(
+		compaction: { reason: string; messages: readonly Message[]; instructions?: string | undefined },
+		api: HookApi,
+		ctx: Context,
+	): Promise<{ kind: "decline" } | undefined> {
+		if (compaction.reason === "manual") return undefined;
+		const state = this.state(api.conversationId);
+		try {
+			const conv = await this.conversation(api.conversationId, ctx);
+			const agent = await api.agent(ctx);
+			const model = agent.model && api.models.getModel(agent.model.provider, agent.model.modelId);
+			if (!model) return { kind: "decline" };
+			const live = await api.snapshot(LiveDoc, api.conversationId, ctx);
+			const blocking = live?.compactions?.find((c) => c.taskId === api.taskId)?.blocking === true;
+			await this.restore(state, conv, ctx).catch(() => {});
+			const context = await state.serialize(() => contextWithNotebook(conv, ctx));
+			// A blocking compaction runs before the generation appends the system update it planned.
+			const pending = blocking ? await pendingSystem(context, agent, api, ctx) : [];
+			const messages = [...context.messages, ...pending];
+			const required = requiredOutput((api as Runtime).settings?.stream, agent.thinkingLevel);
+			const projected = this.build(context, messages, model, {
+				state,
+				required,
+				now: api.now(),
+				cacheCold: false,
+				cwd: agent.cwd,
+			});
+			const overflow = compaction.reason === "overflow";
+			// The provider already refused an overflowing request, so what the check says about it does not count.
+			if (!overflow && projected.check.fits) return { kind: "decline" };
+			// Neither build tells a hook its summary output cap, so the model's limit is the allowance.
+			const allowance = model.maxTokens;
+			const summarized = new Set(compaction.messages.map((m) => JSON.stringify(m)));
+			const kept = projected.output.filter((m) => m.role === "system" || !summarized.has(JSON.stringify(m)));
+			const result = assess({
+				messages: kept,
+				limit: projected.limit,
+				model,
+				counter: this.counter,
+				density: state.density.get(keyOf(model)),
+			});
+			const safe =
+				allowance > 0 &&
+				summaryRequestBound(compaction.messages, compaction.instructions) + allowance <= model.contextWindow &&
+				// The summary itself is new input; the next request is checked again once it exists.
+				result.tokens + Math.min(allowance, this.config.reserveTokens) <= projected.limit;
+			if (!safe) {
+				// After a threshold decline the request check runs and reports. After an overflow the host just ends.
+				if (overflow) await this.record(state, api.conversationId, "overflow", ctx);
+				return { kind: "decline" };
+			}
+			if (blocking) this.watch(state, conv, api.taskId);
+			return undefined;
+		} catch (error) {
+			if (ctx.abortSignal?.aborted) throw error;
+			console.warn("Pi Context: could not check the compaction:", (error as Error).message);
+			return { kind: "decline" };
+		}
+	}
+	/** A failed blocking summary ends the run in the host, without another hook. Say what to do next. */
+	watch(state: State, conv: Conversation, taskId: TaskId) {
+		void this.open()
+			?.durable.waitForTask(taskId, BACKGROUND_CONTEXT)
+			.then(({ state: { outcome } }) => {
+				if (outcome.status === "completed" || outcome.status === "aborted") return;
+				return this.record(state, conv.id, "summary-failed", BACKGROUND_CONTEXT);
+			})
+			.catch(() => {});
 	}
 	response(message: AssistantMessage, api: HookApi) {
 		const state = this.states.get(api.conversationId);
@@ -199,7 +412,9 @@ export class Engine {
 			}
 		}
 		const { input = 0, cacheRead = 0, cacheWrite = 0 } = message.usage ?? {};
-		const tokens = input + cacheRead + cacheWrite - req.images;
+		const counted = input + cacheRead + cacheWrite;
+		if (counted > 0 && req.bytes) state.density.set(req.key, counted / req.bytes);
+		const tokens = counted - req.images;
 		if (tokens <= 0) return;
 		const cal = state.calibrated.get(req.key) ?? policy.createCalibration();
 		state.calibrated.set(req.key, policy.updateCalibration(cal, tokens, req.chars));
@@ -284,6 +499,7 @@ export class Engine {
 		for (const p of view.pruned) visible.delete(p.entryId);
 		const hidden = view.entries.filter((e) => !visible.has(e.id));
 		return {
+			stop: state.stopped,
 			model: model.id,
 			max: view.maxContext,
 			tokens: view.tokens,
@@ -304,7 +520,7 @@ export class Engine {
 				undone: view.undone.has(c.id),
 			})),
 			running: !!state.historian.inFlight,
-			warning: state.warning,
+			warning: this.settings.warning || state.warning,
 			historian: {
 				events: state.log.events,
 				budget: state.historian.budget,

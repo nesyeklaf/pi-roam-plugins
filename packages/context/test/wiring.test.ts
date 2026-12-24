@@ -8,12 +8,13 @@ import {
 	type ConversationId,
 	fauxAssistantMessage,
 	fauxText,
+	type HookApi,
 	type Model,
 	type Models,
 } from "@earendil-works/pi-roam/v1/worker";
 import { Engine } from "../src/engine.ts";
 import { artifacts } from "../src/log.ts";
-import { createCalibration } from "../src/policy.ts";
+import { createCalibration, resolveConfig } from "../src/policy.ts";
 import { HISTORIAN_KIND, loadLog, sentChapters } from "../src/record.ts";
 import type { LogEntry } from "../src/types.ts";
 import type { View } from "../src/view.ts";
@@ -116,6 +117,77 @@ it("commits a chapter and restores the budget after a restart; a reset stops the
 				untrusted.save(blocked, conv);
 				await blocked.pending;
 			}
+		} finally {
+			await h.close(ctx);
+		}
+	} finally {
+		await t.close(ctx);
+	}
+});
+
+it("saves the attempt before it calls a listed second model, and calls none after a failed restore", async () => {
+	const t = await testServer({ plugins: [TEST_MODEL_PROVIDER] }, ctx);
+	try {
+		const h = await testHarness(t, { plugins: [] }, ctx);
+		try {
+			h.respond([fauxAssistantMessage([fauxText("ok")])]);
+			assert.equal((await h.ask("hello", ctx)).status, "done");
+			const conv = await (await h.harness(ctx)).durable.root(ctx);
+			const ref = (await conv.agent(ctx)).model;
+			assert.ok(ref);
+			const limits = { provider: ref.provider, contextWindow: 200_000, maxTokens: 8_000 };
+			const model = { ...limits, id: ref.modelId } as Model<Api>;
+			const second = { ...limits, id: "second" } as Model<Api>;
+			const seen: unknown[] = [];
+			const models = {
+				getModel: () => model,
+				getModels: () => [model, second],
+				streamSimple: (called: Model<Api>) => ({
+					result: async () => {
+						const budget = (await loadLog(conv, ctx))?.budget;
+						seen.push([called.id, budget?.attempts, budget?.failures]);
+						return fauxAssistantMessage([fauxText("- card")]);
+					},
+				}),
+			} as unknown as Models;
+			const durable = { conversation: async () => conv, getTask: async () => undefined };
+			const engine = new Engine(() => ({ durable }) as never);
+			const state = engine.state(conv.id);
+			const head = (await conv.context(ctx)).head?.id;
+			state.head = head;
+			state.model = model;
+			const entries: LogEntry[] = [
+				{ id: "1", parentId: null, timestamp: 0, kind: "assistant", text: "x".repeat(2_000) },
+			];
+			const chunk = { entries, chapters: [], protectedTailIds: new Set<string>(), flush: true };
+			const config = resolveConfig({ historian: { modelByProvider: { [ref.provider]: ["second"] } } });
+			// Already a known candidate: only the save before the call writes now.
+			state.log = { ...state.log, candidate: "1" };
+			engine.schedule(state, conv, models, model, { ...chunk, config, cal: createCalibration() });
+			await state.historian.inFlight;
+			await state.pending;
+			assert.deepEqual(seen, [["second", 1, 1]]);
+
+			// The request hook hands a ready chunk to the historian only when the saved state could be read.
+			let scheduled = 0;
+			const build = engine.build.bind(engine);
+			engine.build = (...args) => ({ ...build(...args), chunk: { ...chunk, config, cal: createCalibration() } });
+			engine.schedule = () => void scheduled++;
+			const api = {
+				conversationId: conv.id,
+				taskId: 1,
+				now: () => 0,
+				agent: () => conv.agent(ctx),
+				models,
+			} as unknown as HookApi;
+			const request = async () => engine.prepare((await conv.context(ctx)).messages, api, ctx);
+			await request();
+			assert.equal(scheduled, 1);
+			const restore = engine.restore.bind(engine);
+			engine.restore = () => Promise.reject(new Error("unreadable"));
+			await request();
+			assert.equal(scheduled, 1);
+			engine.restore = restore;
 		} finally {
 			await h.close(ctx);
 		}

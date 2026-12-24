@@ -3,6 +3,7 @@ import { it } from "node:test";
 import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/pi-roam/v1";
 import { TEST_MODEL_PROVIDER, testHarness, testServer } from "@earendil-works/pi-roam/v1/testing";
 import { type Conversation, type EntryRecord, fauxAssistantMessage, fauxText } from "@earendil-works/pi-roam/v1/worker";
+import { Engine } from "../src/engine.ts";
 import { append, contextWithNotebook } from "../src/log.ts";
 
 /** Frozen copy of how 0.1.0 reads its records: only those after the newest head marker. */
@@ -110,6 +111,66 @@ it("keeps the notebook across native compaction but not reset, through 0.1 -> 0.
 				assert.equal((await open02(conv)).notebook, "");
 				assert.equal((await open01(conv)).notebook, "");
 			}
+			assert.deepEqual(h.errors, []);
+		} finally {
+			await h.close(ctx);
+		}
+	} finally {
+		await t.close(ctx);
+	}
+});
+
+// Task 2.2: the notebook tool (`Engine.notebook`), the inspect tool and the Inspector (`Engine.report`) after
+// repeated native compaction and a restart.
+it("reads, writes and inspects one current note across native compactions, a restart and a reset", async () => {
+	const t = await testServer({ plugins: [TEST_MODEL_PROVIDER] }, ctx);
+	try {
+		const h = await testHarness(t, { plugins: [] }, ctx);
+		try {
+			let opened = await h.harness(ctx);
+			let engine = new Engine(() => opened);
+			const root = () => opened.durable.root(ctx);
+			const compact = async () => {
+				for (let i = 0; i < 2; i++) {
+					h.respond([fauxAssistantMessage([fauxText("ok")])]);
+					assert.equal((await h.ask("x".repeat(100_000), ctx)).status, "done");
+				}
+				const conv = await root();
+				const before = (await conv.context(ctx)).head?.id;
+				h.respond([fauxAssistantMessage([fauxText("summary")]), fauxAssistantMessage([fauxText("summary")])]);
+				await conv.compact(undefined, ctx);
+				for (let i = 0; i < 500; i++) {
+					const head = (await conv.context(ctx)).head;
+					if (head && head.id !== before) return assert.notEqual(head.head, head.id);
+					await new Promise((resolve) => setTimeout(resolve, 20));
+				}
+				assert.fail("no native compaction");
+			};
+			const note = async (action: "read" | "write" | "append", content?: string) =>
+				engine.notebook(await root(), { action, content }, ctx);
+			const agrees = async (content: string) => {
+				assert.equal((await engine.report(await root(), ctx)).bytes, Buffer.byteLength(content));
+				assert.equal(await note("read"), content || "(notebook is empty)");
+			};
+			await note("write", "blue");
+			await compact();
+			// Inspect first: it must not depend on a read having carried the note.
+			await agrees("blue");
+			await compact();
+			await note("append", "green");
+			await compact();
+			await compact();
+			await h.restart(ctx);
+			opened = await h.harness(ctx);
+			engine = new Engine(() => opened);
+			await agrees("blue\ngreen");
+			await (await root()).reset(undefined, ctx);
+			await agrees("");
+			await compact();
+			await agrees("");
+			await note("append", "red");
+			await compact();
+			await agrees("red");
 			assert.deepEqual(h.errors, []);
 		} finally {
 			await h.close(ctx);

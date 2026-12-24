@@ -35,14 +35,13 @@ export const DEFAULT_CONFIG: ContextConfig = {
 		chunkTokens: 60_000,
 		maxOutputTokens: 1_800,
 		modelByProvider: {},
-		allowCrossProviderFallback: false,
 	},
 };
 
 export const DEFAULT_CACHE_TTL_MS = 300_000;
 
 export type ContextConfigInput = Partial<Omit<ContextConfig, "historian">> & {
-	readonly historian?: Partial<Omit<HistorianConfig, "allowCrossProviderFallback" | "modelByProvider">> & {
+	readonly historian?: Partial<Omit<HistorianConfig, "modelByProvider">> & {
 		/** One model id is a list of one. */
 		readonly modelByProvider?: Readonly<Record<string, string | readonly string[]>>;
 	};
@@ -52,16 +51,33 @@ type Dict = Record<string, unknown>;
 const isDict = (value: unknown): value is Dict => typeof value === "object" && value !== null && !Array.isArray(value);
 const isCount = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && value >= 0;
 
+const MAX_HISTORIAN_MODELS = 3;
+
+/** One model id is a list of one. Undefined for anything that is not a list of one to three ids. */
+function modelList(value: unknown): readonly string[] | undefined {
+	const ids = [value].flat();
+	const valid = ids.length > 0 && ids.length <= MAX_HISTORIAN_MODELS;
+	return valid && ids.every((id) => typeof id === "string" && id !== "") ? (ids as string[]) : undefined;
+}
+
+/** False if the user's historian settings cannot be followed: then it must not run on defaults, which call a model. */
+function readable(input: unknown): boolean {
+	if (input === null || input === undefined) return true;
+	if (!isDict(input)) return false;
+	const { historian = {} } = input;
+	if (!isDict(historian)) return false;
+	const { enabled = true, modelByProvider = {} } = historian;
+	return typeof enabled === "boolean" && isDict(modelByProvider) && Object.values(modelByProvider).every(modelList);
+}
+
 /** Copies the valid fields of `input` over `base`. Provider maps accept new keys, everything else only known ones. */
 function merge(base: Dict, input: Dict): Dict {
 	const out: Dict = { ...base };
 	for (const [key, value] of Object.entries(input)) {
 		const current = base[key];
 		if (key === "modelByProvider" && isDict(current) && isDict(value)) {
-			const lists = Object.entries(value).map(
-				([provider, v]) => [provider, [v].flat().filter((id) => typeof id === "string" && id !== "")] as const,
-			);
-			out[key] = { ...current, ...Object.fromEntries(lists.filter(([, ids]) => ids.length)) };
+			const lists = Object.entries(value).map(([provider, v]) => [provider, modelList(v)] as const);
+			out[key] = { ...current, ...Object.fromEntries(lists.filter(([, ids]) => ids)) };
 		} else if (key.endsWith("ByProvider") && isDict(current) && isDict(value)) {
 			out[key] = { ...current, ...Object.fromEntries(Object.entries(value).filter(([, v]) => isCount(v))) };
 		} else if (isDict(current)) {
@@ -75,12 +91,16 @@ function merge(base: Dict, input: Dict): Dict {
 	return out;
 }
 
-/** Later inputs win. Inputs may be raw JSON: invalid and unknown fields are ignored. */
+/**
+ * Later inputs win. Inputs may be raw JSON: invalid and unknown fields are ignored, except that an input whose
+ * historian settings cannot be read turns the historian off.
+ */
 export function resolveConfig(...inputs: readonly (ContextConfigInput | null | undefined)[]): ContextConfig {
 	let merged = DEFAULT_CONFIG as unknown as Dict;
 	for (const input of inputs) if (isDict(input)) merged = merge(merged, input);
 	const config = merged as unknown as ContextConfig;
-	return { ...config, historian: { ...config.historian, allowCrossProviderFallback: false } };
+	if (inputs.every(readable)) return config;
+	return { ...config, historian: { ...config.historian, enabled: false } };
 }
 
 /** Returns 0 when the window is not larger than the reserve; `decideAction` then never acts. */

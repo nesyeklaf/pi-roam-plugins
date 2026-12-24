@@ -51,11 +51,31 @@ it("prepares without changing the main request below the swap limit", () => {
 });
 
 it("reads the model order per provider, a single id as a list of one, later layers over earlier ones", () => {
-	const file = { historian: { modelByProvider: { a: "one", b: ["two", "", "three"], c: [], d: 4 as never } } };
+	const file = { historian: { modelByProvider: { a: "one", b: ["two", "three"] } } };
 	assert.deepEqual(resolveConfig(file).historian.modelByProvider, { a: ["one"], b: ["two", "three"] });
 	const stored = { historian: { modelByProvider: { a: ["four", "five"] } } };
 	assert.deepEqual(resolveConfig(file, stored).historian.modelByProvider, {
 		a: ["four", "five"],
 		b: ["two", "three"],
 	});
+	assert.equal(resolveConfig(file, stored, { historian: { enabled: true } }).historian.enabled, true);
+});
+
+it("turns the historian off instead of running on defaults when its settings cannot be read", () => {
+	const lists: unknown[] = [["a", "b", "c", "d"], [], "", ["a", ""], [["a"]], 4, null];
+	const invalid: unknown[] = [
+		...lists.map((list) => ({ historian: { modelByProvider: { p: list } } })),
+		{ historian: { modelByProvider: ["a"] } },
+		{ historian: { modelByProvider: "a" } },
+		{ historian: { enabled: "false" } },
+		{ historian: false },
+		["historian"],
+		"historian",
+	];
+	for (const input of invalid) {
+		assert.equal(resolveConfig(input as never).historian.enabled, false, JSON.stringify(input));
+		// A later valid layer does not repair it.
+		assert.equal(resolveConfig(input as never, { historian: { enabled: true } }).historian.enabled, false);
+	}
+	assert.equal(resolveConfig({}, null, undefined, { historian: {} }).historian.enabled, true);
 });

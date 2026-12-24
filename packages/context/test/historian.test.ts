@@ -54,7 +54,7 @@ function setup(streamSimple: StreamSimple, extra: Partial<HistorianRun> = {}) {
 		sessionModel: opus,
 		availableModels: [haiku, sonnet, opus],
 		streamSimple,
-		onChapter: (card) => void cards.push(card),
+		onChapter: async (card) => void cards.push(card),
 		onError: (error) => errors.push(error),
 		onEvent: (event) => events.push(event),
 		...extra,
@@ -73,8 +73,11 @@ const restarted = (historian: BackgroundHistorian) => {
 	return next;
 };
 
-it("tries the listed models in order, without retries, and pauses after the last without calling others", async () => {
-	const provider = answers(failed("529 overloaded sk-SECRET"), failed("403 model not allowed"));
+const times = <T>(count: number, value: T): T[] => Array.from({ length: count }, () => value);
+const settled = () => new Promise((resolve) => setImmediate(resolve));
+
+it("repeats the listed models in order, without client retries, and pauses after three failures", async () => {
+	const provider = answers(failed("529 overloaded sk-SECRET"), failed("403 model not allowed"), failed("500"));
 	const { events, historian, go } = setup(provider.stream);
 	await go();
 	assert.deepEqual(
@@ -82,13 +85,14 @@ it("tries the listed models in order, without retries, and pauses after the last
 		[
 			[sonnet.id, 0],
 			[haiku.id, 0],
+			[sonnet.id, 0],
 		],
 	);
 	assert.deepEqual(
 		events.filter((e) => e.type === "failed").map((e) => e.errorClass),
-		["rate-limit", "auth"],
+		["rate-limit", "auth", "provider"],
 	);
-	assert.equal(historian.budget.failures, 1);
+	assert.equal(historian.budget.failures, 3);
 	assert.equal(await go(), false);
 	assert.ok(!JSON.stringify([events, historian.budget]).includes("SECRET"));
 });
@@ -115,18 +119,18 @@ it("skips unavailable and undersized models and reports an unusable list once", 
 });
 
 it("uses only the session's model without a list", async () => {
-	const provider = answers(failed("500"));
+	const provider = answers(...times(3, failed("500")));
 	const { events, go } = setup(provider.stream, { config: resolveConfig() });
 	await go();
-	assert.deepEqual(provider.models(), [opus.id]);
+	assert.deepEqual(provider.models(), [opus.id, opus.id, opus.id]);
 	assert.equal(events.find((e) => e.type === "start")?.modelKey, "p/claude-opus");
 });
 
 it("times out a stream that ignores its signal, and stays paused after a restart", async () => {
-	const provider = answers("hang", "hang");
+	const provider = answers("hang", "hang", "hang");
 	const { errors, historian, go } = setup(provider.stream, { limits: { timeoutMs: 5 } });
 	await go();
-	assert.equal(provider.calls.length, 2);
+	assert.equal(provider.calls.length, 3);
 	assert.ok(provider.calls.every((c) => c.options.signal?.aborted));
 	assert.match(String(errors[0]), /timeout$/);
 	assert.equal(await go({}, restarted(historian)), false);
@@ -134,8 +138,8 @@ it("times out a stream that ignores its signal, and stays paused after a restart
 
 it("makes at most three calls per run and keeps the growing pause across restarts", async (t) => {
 	t.mock.timers.enable({ apis: ["Date"] });
-	const provider = answers(...Array.from({ length: 30 }, () => failed("500")));
-	const models = ["a", "b", "c", "d"].map((id) => ({ ...base, id }) as Model<Api>);
+	const provider = answers(...times(30, failed("500")));
+	const models = ["a", "b", "c"].map((id) => ({ ...base, id }) as Model<Api>);
 	const { go, historian } = setup(provider.stream, { config: ordered(...models), availableModels: models });
 	let current = historian;
 	let now = 0;
@@ -151,14 +155,130 @@ it("makes at most three calls per run and keeps the growing pause across restart
 	}
 });
 
+it("counts a call before it is made, so restarts during hanging calls cannot pay for more than three", async (t) => {
+	t.mock.timers.enable({ apis: ["Date"] });
+	const provider = answers(...times(6, "hang" as const));
+	let saved = "null";
+	const { run } = setup(provider.stream, {
+		onBudget: (budget) => {
+			saved = JSON.stringify(budget);
+		},
+	});
+	for (let restart = 0; restart < 6; restart++) {
+		const historian = new BackgroundHistorian();
+		if (restart) historian.restore(JSON.parse(saved));
+		historian.startIfIdle(run);
+		await settled();
+		// The process dies here: nothing after this is saved.
+		const atRestart = saved;
+		historian.abort();
+		await settled();
+		saved = atRestart;
+	}
+	assert.equal(provider.calls.length, 3);
+	const { failures, retryAt } = JSON.parse(saved);
+	assert.deepEqual([failures, retryAt], [3, 120_000]);
+});
+
+it("pauses only after three failures in a row, also across runs, and a success clears them", async () => {
+	const provider = answers(failed("500"), failed("500"), ok(), failed("500"), failed("500"), ok());
+	const { go, historian, cards } = setup(provider.stream);
+	await go();
+	await go();
+	assert.equal(cards.length, 2);
+	assert.equal(provider.calls.length, 6);
+	assert.deepEqual([historian.budget.failures, historian.budget.retryAt], [0, 0]);
+	// Two failures saved before a restart: one more starts the pause.
+	const last = answers(failed("500"), ok());
+	const next = new BackgroundHistorian();
+	next.restore({ ...historian.budget, failures: 2 });
+	await go({ streamSimple: last.stream }, next);
+	assert.equal(last.calls.length, 1);
+	assert.ok(next.budget.retryAt > 0);
+});
+
+it("counts no failure for a call it cancels, yet pauses when that keeps happening", async (t) => {
+	t.mock.timers.enable({ apis: ["Date"] });
+	const provider = answers(...times(20, "hang" as const));
+	const { run, historian, events } = setup(provider.stream);
+	const cancelled = async (count: number) => {
+		for (let i = 0; i < count; i++) {
+			historian.startIfIdle(run);
+			await settled();
+			historian.abort();
+			await settled();
+		}
+	};
+	await cancelled(6);
+	assert.equal(provider.calls.length, 3);
+	const { failures, aborted, retryAt } = historian.budget;
+	assert.deepEqual([failures, aborted, retryAt], [0, 3, 120_000]);
+	assert.equal(events.at(-1)?.errorClass, "aborted");
+	t.mock.timers.setTime(120_000);
+	await cancelled(6);
+	assert.equal(provider.calls.length, 6);
+	assert.equal(historian.budget.retryAt, 120_000 + 240_000);
+});
+
+it("counts a result the session no longer wants like a cancelled call, and a call never made not at all", async () => {
+	const provider = answers();
+	const { run, historian, go } = setup(provider.stream, { onChapter: async () => false });
+	for (let i = 0; i < 5; i++) await go();
+	assert.equal(provider.calls.length, 3);
+	assert.deepEqual([historian.budget.failures, historian.budget.aborted], [0, 3]);
+
+	const unsaved = new BackgroundHistorian();
+	const save = Promise.withResolvers<void>();
+	unsaved.startIfIdle({ ...run, onBudget: () => save.promise });
+	const flight = unsaved.inFlight;
+	unsaved.abort();
+	save.resolve();
+	await flight;
+	assert.equal(provider.calls.length, 3);
+	const { attempts, failures, aborted } = unsaved.budget;
+	assert.deepEqual([attempts, failures, aborted], [0, 0, 0]);
+});
+
+it("ends a call after 120 seconds by default", async (t) => {
+	t.mock.timers.enable({ apis: ["setTimeout"] });
+	const provider = answers("hang", "hang", "hang");
+	const { run, historian } = setup(provider.stream);
+	historian.startIfIdle(run);
+	await settled();
+	assert.equal(provider.calls[0]?.options.timeoutMs, 120_000);
+	t.mock.timers.tick(119_999);
+	await settled();
+	assert.equal(provider.calls.length, 1);
+	t.mock.timers.tick(1);
+	await settled();
+	assert.equal(provider.calls[0]?.options.signal?.aborted, true);
+	assert.equal(provider.calls.length, 2);
+	historian.abort();
+});
+
+it("sizes the chunk to the listed model's window when few characters make a token", async () => {
+	const provider = answers();
+	const small = { ...sonnet, contextWindow: 64_000 };
+	const { go, cards, events } = setup(provider.stream, {
+		entries: Array.from({ length: 200 }, (_, i) => entry(i)),
+		cal: { tokensPerChar: 0.2, samples: 1 },
+		config: ordered(small),
+		availableModels: [small],
+		flush: false,
+	});
+	await go();
+	assert.equal(cards.length, 1);
+	assert.ok(!events.some((e) => e.type === "skipped"));
+});
+
 it("has no usage total: many chapters in an hour, each range once, and success clears the failures", async (t) => {
 	t.mock.timers.enable({ apis: ["Date"] });
 	const provider = answers(failed("500"));
+	// The one failure is followed by a success in the same run: nothing pauses.
 	const entries = Array.from({ length: 60 }, (_, i) => entry(i));
 	const config = resolveConfig({ historian: { chunkTokens: 600 } });
 	const { go, historian, cards } = setup(provider.stream, { entries, config });
 	await go();
-	t.mock.timers.setTime(120_000);
 	while (await go({ chapters: [...cards] })) assert.ok(cards.length <= entries.length);
 	// Contiguous and disjoint: no range is summarized twice.
 	const next = [0, ...cards.map((card) => Number(card.toEntryId) + 1)];
@@ -217,7 +337,7 @@ it("saves nothing for an empty, truncated, unfinished, oversized or failed answe
 		[failed("500"), "provider"],
 	];
 	for (const [answer, errorClass] of cases) {
-		const provider = answers(answer);
+		const provider = answers(...times(3, answer));
 		const { go, cards, events } = setup(provider.stream, { config: resolveConfig() });
 		await go();
 		assert.equal(cards.length, 0);
@@ -233,7 +353,8 @@ it("drops a late card after abort without counting a failure", async () => {
 	historian.abort();
 	answer.resolve(ok());
 	await flight;
-	assert.deepEqual([cards.length, errors.length, historian.budget.failures, historian.budget.attempts], [0, 0, 0, 1]);
+	const { failures, aborted, attempts } = historian.budget;
+	assert.deepEqual([cards.length, errors.length, failures, aborted, attempts], [0, 0, 0, 1, 1]);
 });
 
 it("stays in flight until the save settles; failed saves pause for longer each time", async (t) => {
@@ -299,6 +420,15 @@ it("leaves thinking its own output room on adaptive Claude models", async () => 
 	await assert.rejects(runChapterCall(run, model, chunk));
 	assert.equal(payload?.thinking.type, "adaptive");
 	assert.ok((payload?.max_tokens ?? 0) >= 3 * config.historian.maxOutputTokens + 8_192, `${payload?.max_tokens}`);
+});
+
+it("gives every reasoning model room to think, whatever it claims about turning thinking off", async () => {
+	const provider = answers();
+	const model = { ...sonnet, reasoning: true, maxTokens: 64_000 } as Model<Api>;
+	const { go } = setup(provider.stream, { config: ordered(model), availableModels: [model] });
+	await go();
+	const { maxOutputTokens } = resolveConfig().historian;
+	assert.ok((provider.calls[0]?.options.maxTokens ?? 0) >= 3 * maxOutputTokens + 16_384);
 });
 
 it("asks for decisions, rejections, corrections, open work and steps with entry IDs", async () => {

@@ -20,23 +20,53 @@ One `history_read` page holds at most 15,000 characters. A larger `maxChars` is 
 
 Repeat with the named arguments until a page has no `Continue` line. Join the contents without a separator, or with a line break when the next page starts at a new line. The result equals the original. If you set `endLine`, every continuation stays inside that range. The output filter keeps these pages whole, including inside a Code Mode result. The `sha` value lets the filter distinguish a real page from text that imitates one.
 
-## Policy
+## When it shortens
 
-The working budget is `min(family ceiling, model context window − 20,000)`. Ceilings: Claude 400,000, GPT 272,000, others 254,000. Family recognition uses model IDs, including on Radius. **A configured 400k or 272k window therefore gives a 380k or 252k budget.** This does not change model definitions. Usage estimates learn from input and cache tokens per conversation and model. The initial estimate is 0.28 tokens per character.
+The working budget is the smaller of a ceiling per model family (Claude 400,000 tokens, GPT 272,000, others 254,000) and the model's context window less a reserve of 20,000. The plugin does not change model settings.
 
-- Results over 16,000 characters are shortened to about 8,000 characters plus a recovery hint. Repeated full reads can show deltas against visible reads. Nested Code Mode calls are tracked when recorded by Roam.
-- Old tool output can become stubs. The recent tail (30k tokens or two user turns, with a 60k cap), unresolved errors, user and assistant messages are protected in this step. Cold cache: at least 80k visible and 20k saved. Warm: 65% and savings ≥ 1.25 × remainder, or 85% and 30k saved.
-- At 80% after pruning, the **historian makes additional, potentially billable calls** to the same Roam provider using a light model if present in the worker's catalog, otherwise the selected model. It summarizes original entries, not earlier summaries. At 90% it can swap covered history for a handoff containing pinned user messages, notebook, file lists and chapters. At 95% it can proceed without waiting. These are request projections, not native resets.
-- Durable records are scoped to a conversation and its inherited prefix. A native reset or compaction starts a fresh projection epoch. Manual compaction and real overflow recovery remain available. On sufficiently large windows the plugin declines pre-request threshold compaction in favor of its own gates. A worker restart loses in-flight jobs, calibration and cache warmth but retains committed cuts, undos, chapters and notes.
+| Step | Share of the budget | Claude, 400,000 window | GPT, 272,000 window |
+| --- | ---: | ---: | ---: |
+| Working budget | 100% | 380,000 | 252,000 |
+| Historian starts to prepare chapters | 50% | 190,000 | 126,000 |
+| Chapters replace the originals | 90% | 342,000 | 226,800 |
+| Emergency handoff, with or without chapters | 95% | 361,000 | 239,400 |
+
+- Tool results over 16,000 characters are shortened to about 8,000 plus a recovery hint. Repeated full reads can show only the changes.
+- Old tool output becomes a one-line stub. This happens after the provider's cache has expired if at least 80,000 tokens are visible and 20,000 can be saved. With a warm cache it needs 65% of the budget and savings of 1.25 times the rest, or 85% and 30,000 tokens saved. Recent work, unresolved errors, and user and assistant messages stay.
+- A handoff names what it leaves out: topic or files, and the entry range to read. The newest user message overrides older messages, notes and chapters.
+- **Undo** restores one cut in the next request. Automatic cuts then pause until the request grows by 10% or reaches 95%. The historian keeps preparing chapters.
+
+## Before a request is sent
+
+The shares above rely on an estimate. A separate check decides whether a request may be sent. Its limit is the family ceiling, or the window less the larger of 20,000 tokens and the output the settings require. The reserve is subtracted once.
+
+The check uses the provider's own count of the last request to this model, plus an upper estimate for everything added since. After a switch to another model there is no such count. Then it assumes one token per two bytes, which overestimates normal text. A long conversation can therefore be shortened after a model switch although it would have fit. Very dense text, such as random symbols, can still exceed the estimate; if the provider then rejects the request as too long, Roam may summarize and retry once.
+
+If a request does not fit even after shortening, Pi Context first considers Roam's own summary, provided that summary request fits too. Otherwise it sends nothing. The conversation then shows the reason and what to do, for example to save a large log as a file so it can be read in parts. The original history stays available. Manual compaction is not affected.
+
+## Historian
+
+The historian summarizes older original entries in the background. **These are additional model calls that use your provider quota.** There is no hourly or token limit. The side pane shows the calls, the reported usage and the model.
+
+- Without a model list it uses the session's main model. Set up to three models per provider, in order, to use others. A model that is not listed is never called.
+- An attempt ends after 120 seconds. After three failed attempts in a row the historian pauses for two minutes. The pause doubles with each further failure, up to one hour, and survives a restart. The conversation continues with the emergency handoff.
+- In the side pane, a candidate is a range that could be summarized, not a call. A chapter counts as used only after a request that contains it was answered.
 
 ## Configuration
 
-Optional local `~/.pi/agent/pi-context.json`, read at worker initialization. The original options in `src/policy.ts` apply. Example to prevent extra model calls:
+Optional file `~/.pi/agent/pi-context.json`, read when the session's worker starts. `src/policy.ts` lists all options. The keys of `modelByProvider` are `anthropic`, `openai` or a provider ID.
 
 ```json
-{ "historian": { "enabled": false } }
+{
+  "historian": {
+    "enabled": true,
+    "modelByProvider": { "anthropic": ["claude-sonnet-5-6", "claude-haiku-4-5"] }
+  }
+}
 ```
+
+Set `"enabled": false` to prevent all additional calls. If the file cannot be read or a list is invalid, the historian stays off and the side pane says so.
 
 ## Install and develop
 
-Install this directory as a local plugin source in Pi Roam. No runtime npm dependencies beyond Roam's own APIs. Tested on Pi Roam 1.10.0, Node 26.15.1. For development, install the matching Roam release and dev dependencies (`npm install --ignore-scripts` where available), then `npm run check`, `npm test` and `npm run test:page`. The harness uses a faux provider; it does not require credentials. Apply source changes through Plugins. The original CLI extension and existing sessions are not imported.
+Install this directory as a local plugin source in Pi Roam. No runtime npm dependencies beyond Roam's own APIs. Tested on Pi Roam 1.11.0 (npm and build `main-35a7bfff`) with Node 26.15.1. For development, install the matching Roam release and dev dependencies (`npm install --ignore-scripts` where available), then `npm run check`, `npm test` and `npm run test:page`. The harness uses a faux provider; it does not require credentials. Apply source changes through Plugins. The original CLI extension and existing sessions are not imported.

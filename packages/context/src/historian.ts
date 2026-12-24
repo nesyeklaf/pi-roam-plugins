@@ -64,6 +64,8 @@ export interface ChunkInput {
 /** `text` holds the rendered raw entries and is the complete user prompt of the historian call. */
 export type ChapterChunk = Pick<ChapterCard, "fromEntryId" | "toEntryId" | "text" | "tokens"> & {
 	readonly entryIds: readonly string[];
+	/** User and assistant messages that `text` holds only in part. The card says so. */
+	readonly partialIds?: readonly string[];
 };
 
 export interface HistorianRun extends ChunkInput {
@@ -71,11 +73,11 @@ export interface HistorianRun extends ChunkInput {
 	readonly availableModels: readonly Model<Api>[];
 	readonly streamSimple: StreamSimple;
 	/**
-	 * Append the card as a `roamkit.context.chapter` entry. Never called after `abort()`. Return the promise of the save:
-	 * the run stays in flight until it settles, a rejection counts as a storage failure, `false` as discarded.
+	 * Append the card as a `roamkit.context.chapter` entry. Never called after `abort()`. The run stays in flight until
+	 * the save settles: a rejection counts as a storage failure, `false` as discarded.
 	 */
-	readonly onChapter: (card: ChapterCard) => unknown;
-	/** After a promised save, when the historian is idle again: start the next chunk here. */
+	readonly onChapter: (card: ChapterCard) => Promise<unknown>;
+	/** After a save, when the historian is idle again: start the next chunk here. */
 	readonly onSaved?: (card: ChapterCard) => void;
 	/** Receives a `HistorianError`. */
 	readonly onError?: (error: unknown) => void;
@@ -90,6 +92,8 @@ export interface HandoffInput extends Omit<ChunkInput, "protectedTailIds" | "flu
 	readonly fileLists: Pick<FileActivity, "readFiles" | "modifiedFiles">;
 	/** Resolves relative paths in tool calls. */
 	readonly cwd?: string | undefined;
+	/** The working budget. A handoff for a small one is smaller, see `fitToBudget`. */
+	readonly maxContext?: number;
 }
 
 export type ModelInput = Pick<HistorianRun, "sessionModel" | "availableModels" | "config">;
@@ -138,9 +142,13 @@ function clip(text: string, maxChars: number): string {
 	return text.length <= maxChars ? text : text.slice(0, half) + omitted + text.slice(text.length - half);
 }
 
+/** A longer message or output is clipped in the historian prompt. */
+const maxEntryChars = (config: ContextConfig, cal: TokenCalibration): number =>
+	Math.floor(config.historian.chunkTokens / cal.tokensPerChar / 4);
+
 function renderEntry(entry: LogEntry, config: ContextConfig, cal: TokenCalibration): string {
 	if (!isModelEntry(entry)) return "";
-	const quarterChunk = Math.floor(config.historian.chunkTokens / cal.tokensPerChar / 4);
+	const quarterChunk = maxEntryChars(config, cal);
 	const max = entry.kind === "tool-result" ? Math.min(quarterChunk, config.outputFilterMaxChars) : quarterChunk;
 	const calls = [...(entry.toolCalls ?? []), ...(entry.nestedCalls ?? [])].map(
 		(call) => `call ${call.toolName} ${clip(JSON.stringify(call.args ?? {}), 2_000)}`,
@@ -159,7 +167,7 @@ function archiveEnd(entries: readonly LogEntry[], tailIds: ReadonlySet<string>, 
 
 export function selectNextChapterChunk(input: ChunkInput): ChapterChunk | undefined {
 	const { entries, chapters, protectedTailIds, config, cal, flush } = input;
-	const picked: { readonly id: string; readonly text: string }[] = [];
+	const picked: { readonly id: string; readonly text: string; readonly partial: boolean }[] = [];
 	let [tokens, full] = [0, false];
 	const start = coveredEnd(entries, chapters);
 	const end = archiveEnd(entries, protectedTailIds);
@@ -170,7 +178,9 @@ export function selectNextChapterChunk(input: ChunkInput): ChapterChunk | undefi
 		const size = estimateTokens(text.length, cal);
 		full = picked.length > 0 && tokens + size > config.historian.chunkTokens;
 		if (full) break;
-		if (text) picked.push({ id: entry.id, text });
+		const isMessage = entry.kind === "user" || entry.kind === "assistant";
+		const partial = isMessage && textOf(entry).length > maxEntryChars(config, cal);
+		if (text) picked.push({ id: entry.id, text, partial });
 		tokens += size;
 	}
 	full ||= next <= end;
@@ -178,7 +188,9 @@ export function selectNextChapterChunk(input: ChunkInput): ChapterChunk | undefi
 	if (!first || !last || (!flush && !full && tokens < Math.floor(config.historian.chunkTokens * 0.5)))
 		return undefined;
 	const text = picked.map((entry) => entry.text).join("");
-	return { fromEntryId: first.id, toEntryId: last.id, entryIds: picked.map((entry) => entry.id), text, tokens };
+	const entryIds = picked.map((entry) => entry.id);
+	const partialIds = picked.flatMap((entry) => (entry.partial ? [entry.id] : []));
+	return { fromEntryId: first.id, toEntryId: last.id, entryIds, partialIds, text, tokens };
 }
 
 const STEP_BLOCK = new RegExp(`(?:^|\\n)\`\`\`${STEP_FENCE}[ \\t]*\\r?\\n([\\s\\S]*?)\`\`\`\\s*$`);
@@ -226,7 +238,7 @@ const keyOfModel = (model: Pick<Model<Api>, "provider" | "id">): string => `${mo
 export async function runChapterCall(
 	{ config, cal, streamSimple }: Pick<HistorianRun, "config" | "cal" | "streamSimple">,
 	model: Model<Api>,
-	{ fromEntryId, toEntryId, entryIds, text: content }: ChapterChunk,
+	{ fromEntryId, toEntryId, entryIds, partialIds = [], text: content }: ChapterChunk,
 	signal?: AbortSignal,
 	{ timeoutMs = resolveHistorianLimits(config).timeoutMs, onAnswer }: ChapterCallOptions = {},
 ): Promise<ChapterCard> {
@@ -267,36 +279,49 @@ export async function runChapterCall(
 		.flatMap((block) => (block.type === "text" ? [block.text] : []))
 		.join("\n")
 		.trim();
-	const { text, steps } = splitSteps(raw, entryIds);
-	const tokens = estimateTokens(text.length, cal);
+	const { text: card, steps } = splitSteps(raw, entryIds);
 	// Some endpoints ignore the output limit. A card this large would not fit the chapter budget well.
-	if (answer.stopReason !== "stop" || !text || tokens > maxCardTokens(config))
+	if (answer.stopReason !== "stop" || !card || estimateTokens(card.length, cal) > maxCardTokens(config))
 		throw new HistorianError("validation", modelKey);
+	// Part of the card's text, so that every place that shows the card also shows what it does not cover.
+	const text = partialIds.length
+		? `${card}\nPartly covered, entryId ${partialIds.join(", ")}: too long for the summary input, only start and end were read. ${PI_CONTEXT_TOOLS.READ} returns the full text.`
+		: card;
+	const tokens = estimateTokens(text.length, cal);
 	return { ...stamp(), fromEntryId, toEntryId, text, tokens, modelKey, ...(steps && { steps }) };
 }
 
 /** The prompt asks for 800 to 1200 tokens. Up to this size a card is accepted, so the provider must not cut earlier. */
 const maxCardTokens = ({ historian }: ContextConfig): number => 3 * historian.maxOutputTokens;
 
-/** Adaptive and OpenAI reasoning count against the output limit, so thinking needs its own room. */
+/** Reasoning counts against the output limit, and not every provider really turns it off when asked to. */
 const THINKING_TOKENS = 16_384;
 
 const withinModel = (tokens: number, { maxTokens }: Model<Api>): number =>
 	maxTokens > 0 ? Math.min(tokens, maxTokens) : tokens;
 
 const outputCap = (config: ContextConfig, model: Model<Api>): number =>
-	withinModel(maxCardTokens(config) + (quietestReasoning(model) ? THINKING_TOKENS : 0), model);
+	withinModel(maxCardTokens(config) + (model.reasoning ? THINKING_TOKENS : 0), model);
 
 /** For budget-based thinking pi-ai adds its budget on top of the limit: the window check counts that too. */
 const reservedOutput = (config: ContextConfig, model: Model<Api>): number =>
 	withinModel(outputCap(config, model) + (quietestReasoning(model) ? THINKING_TOKENS : 0), model);
 
 /** The calibration belongs to the session model, so keep a margin and never go below four characters per token. */
+const requestRate = (cal: TokenCalibration): number => Math.max(cal.tokensPerChar, 0.25) * 1.1;
 const requestTokens = (chars: number, cal: TokenCalibration): number =>
-	Math.ceil((CHAPTER_PROMPT.length + chars) * Math.max(cal.tokensPerChar, 0.25) * 1.1) + 64;
+	Math.ceil((CHAPTER_PROMPT.length + chars) * requestRate(cal)) + 64;
+/** The largest chunk, in the session's calibrated tokens, whose request still fits `room`. */
+const chunkRoom = (room: number, cal: TokenCalibration): number =>
+	Math.floor(((room - 65) / requestRate(cal) - CHAPTER_PROMPT.length) * cal.tokensPerChar);
 
 const inputRoom = (config: ContextConfig, model: Model<Api>, limits: HistorianLimits): number =>
 	Math.min(limits.maxRequestInputTokens, Math.floor(model.contextWindow * 0.95) - reservedOutput(config, model));
+
+/** Pause number 1, 2, 3... lasts 2, 4, 8... minutes, at most an hour. */
+const pauseUntil = (pause: number): number => Date.now() + Math.min(60, 2 ** pause) * 60_000;
+/** Every third call without success in a row starts the next pause. */
+const startsPause = (count: number): boolean => count % 3 === 0;
 
 interface Job {
 	readonly run: HistorianRun;
@@ -314,6 +339,8 @@ export class BackgroundHistorian {
 	#budget = emptyBudget();
 	#events: HistorianEvent[] = [];
 	#blocked = "";
+	/** The call in progress, already counted as failed in `#budget`: the state before it, and whether it went out. */
+	#open: { readonly before: HistorianBudget; called: boolean } | undefined;
 
 	/** Copy it to persist it. */
 	get budget(): HistorianBudget {
@@ -333,7 +360,7 @@ export class BackgroundHistorian {
 		return budget !== undefined;
 	}
 
-	/** Returns whether a run started. A failed run pauses it for 2, 4, 8... minutes, at most an hour. */
+	/** Returns whether a run started. */
 	startIfIdle(run: HistorianRun): boolean {
 		const { config, sessionModel } = run;
 		if (this.inFlight || !config.historian.enabled || Date.now() < this.#budget.retryAt) return false;
@@ -341,7 +368,7 @@ export class BackgroundHistorian {
 		const candidates = selectHistorianModels(run);
 		// Shrink the chunk if even the roomiest candidate cannot take a full one.
 		const room = Math.max(0, ...candidates.map((model) => inputRoom(config, model, limits)));
-		const chunkTokens = Math.max(1, Math.min(config.historian.chunkTokens, Math.floor(room / 1.2)));
+		const chunkTokens = Math.max(1, Math.min(config.historian.chunkTokens, chunkRoom(room, run.cal)));
 		const sized = { ...config, historian: { ...config.historian, chunkTokens } };
 		const chunk = selectNextChapterChunk({ ...run, config: sized });
 		if (!chunk) return false;
@@ -379,6 +406,31 @@ export class BackgroundHistorian {
 	abort(): void {
 		this.#controller.abort();
 		this.inFlight = undefined;
+		this.#cancel();
+	}
+
+	/**
+	 * The call in progress lost its purpose, which is no failure of a model. A call that went out still counts toward a
+	 * pause, so changes that keep arriving cannot pay for calls without end.
+	 */
+	#cancel(): void {
+		const open = this.#open;
+		if (!open) return;
+		this.#open = undefined;
+		const { attempts, failures, retryAt } = open.before;
+		if (!open.called) {
+			this.#budget = { ...this.#budget, attempts, failures, retryAt };
+			return;
+		}
+		const aborted = (this.#budget.aborted ?? 0) + 1;
+		const paused = startsPause(aborted) ? pauseUntil(aborted / 3) : retryAt;
+		this.#budget = { ...this.#budget, failures, aborted, retryAt: paused };
+	}
+
+	/** A failed save is never a reason to call again soon: it pauses at once. */
+	#storageFailed(failures: number): void {
+		this.#open = undefined;
+		this.#budget = { ...this.#budget, failures, retryAt: pauseUntil(failures) };
 	}
 
 	#emit({ run, chunk }: Job, type: HistorianEvent["type"], data: Partial<HistorianEvent> = {}): void {
@@ -400,23 +452,36 @@ export class BackgroundHistorian {
 	}
 
 	async #run(job: Job, signal: AbortSignal): Promise<void> {
-		const { run, chunk, limits, input } = job;
+		const { run, chunk, limits, models, input } = job;
 		let failure = new HistorianError("provider");
-		let attempt = 0;
-		for (const model of job.models.slice(0, limits.maxAttemptsPerRun)) {
-			attempt++;
+		// A list shorter than the attempts starts over.
+		for (let attempt = 1; attempt <= limits.maxAttemptsPerRun; attempt++) {
+			const model = models[(attempt - 1) % models.length] as Model<Api>;
 			const modelKey = keyOfModel(model);
-			this.#budget = { ...this.#budget, attempts: this.#budget.attempts + 1 };
+			const before = this.#budget;
+			const failures = before.failures + 1;
+			const open = { before, called: false };
+			this.#open = open;
+			// Counted as failed, pause included, before the call: a restart during the call must find both.
+			this.#budget = {
+				...before,
+				attempts: before.attempts + 1,
+				failures,
+				retryAt: startsPause(failures) ? pauseUntil(failures / 3) : before.retryAt,
+			};
 			if (run.onBudget) {
 				try {
 					await run.onBudget(this.#budget);
 				} catch {
+					if (signal.aborted) return;
 					failure = new HistorianError("storage", modelKey);
+					this.#storageFailed(failures);
 					this.#emit(job, "failed", { modelKey, attempt, errorClass: "storage" });
 					break;
 				}
 				if (signal.aborted) return;
 			}
+			open.called = true;
 			const started = Date.now();
 			let answer: AssistantMessage | undefined;
 			const output = outputCap(run.config, model);
@@ -449,61 +514,52 @@ export class BackgroundHistorian {
 			};
 			if (card && !signal.aborted) {
 				this.#emit(job, "response", measured);
-				return this.#deliver(job, card, signal);
+				return this.#deliver(job, card, failures, signal);
 			}
 			const errorClass = signal.aborted ? "aborted" : failure.errorClass;
+			// `abort` already took the call back.
+			if (!signal.aborted) {
+				this.#open = undefined;
+				// The pause runs from the end of the call.
+				if (startsPause(failures)) this.#budget = { ...this.#budget, retryAt: pauseUntil(failures / 3) };
+			}
 			this.#emit(job, "failed", { ...measured, errorClass });
-			// An abort is no fault of the model: no pause.
 			if (signal.aborted) return;
 			await this.#persist(run);
-			if (signal.aborted) return;
+			if (signal.aborted || startsPause(failures)) break;
 		}
-		this.#pause();
-		await this.#persist(run);
-		throw failure;
+		if (!signal.aborted) run.onError?.(failure);
 	}
 
-	#pause(): void {
-		const failures = this.#budget.failures + 1;
-		const retryAt = Date.now() + Math.min(60_000 * 2 ** failures, 3_600_000);
-		this.#budget = { ...this.#budget, failures, retryAt };
-	}
-
-	/** Only a settled save clears the failures: otherwise broken storage would be paid for every two minutes. */
-	#succeeded(): void {
-		this.#budget = { ...this.#budget, failures: 0, retryAt: 0 };
-	}
-
-	async #deliver(job: Job, card: ChapterCard, signal: AbortSignal): Promise<void> {
+	/** Only a settled save clears the failures: otherwise broken storage would be paid for without end. */
+	async #deliver(job: Job, card: ChapterCard, failures: number, signal: AbortSignal): Promise<void> {
 		const { run } = job;
 		const { modelKey } = card;
 		await this.#persist(run);
 		if (signal.aborted) return;
+		let result: unknown;
 		try {
-			// Idle while a synchronous callback runs, busy again until a promised save settles.
-			const own = this.inFlight;
-			this.inFlight = undefined;
-			const saved = run.onChapter(card);
-			if (!(saved instanceof Promise)) {
-				// A synchronous callback may start the next chunk at once.
-				this.#succeeded();
-				this.#emit(job, saved === false ? "discarded" : "delivered", { modelKey });
-				return;
-			}
-			this.inFlight = own;
-			const result = await saved;
-			this.#succeeded();
-			if (signal.aborted) return;
-			this.#emit(job, result === false ? "discarded" : "committed", { modelKey });
-			await this.#persist(run);
-			if (result === false || signal.aborted) return;
+			result = await run.onChapter(card);
 		} catch {
-			if (signal.aborted) return;
+			const failure = new HistorianError("storage", modelKey);
+			// Not if a newer run owns the state by now.
+			if (this.#controller.signal === signal) this.#storageFailed(failures);
 			this.#emit(job, "failed", { modelKey, errorClass: "storage" });
-			this.#pause();
 			await this.#persist(run);
-			throw new HistorianError("storage", modelKey);
+			if (!signal.aborted) run.onError?.(failure);
+			return;
 		}
+		if (result === false) {
+			if (!signal.aborted) this.#cancel();
+		} else if (this.#controller.signal === signal) {
+			this.#open = undefined;
+			this.#budget = { ...this.#budget, failures: 0, aborted: 0, retryAt: 0 };
+		}
+		if (signal.aborted) return;
+		this.#emit(job, result === false ? "discarded" : "committed", { modelKey });
+		await this.#persist(run);
+		if (result === false || signal.aborted) return;
+		// Idle before `onSaved`, so the next chunk can start there.
 		this.inFlight = undefined;
 		run.onSaved?.(card);
 	}
@@ -542,8 +598,19 @@ const oneLine = (text: string): string => {
 	return line.length > 100 ? `${line.slice(0, 100).replace(/[\uD800-\uDBFF]$/, "")}...` : line;
 };
 
-/** More gaps than this are merged, oldest first, so that no range goes unnamed. */
-const MAX_GAPS = 20;
+/** From this working budget on, the default sizes of a handoff and the protected tail apply unchanged. */
+const FULL_BUDGET = 128_000;
+
+/** Caps the pinned user text, the chapters and the protected tail to shares of a small working budget. */
+export function fitToBudget(config: ContextConfig, maxContext = Number.POSITIVE_INFINITY): ContextConfig {
+	const cap = (value: number, parts: number) => Math.min(value, Math.max(1, Math.floor(maxContext / parts)));
+	return {
+		...config,
+		tailTokens: cap(config.tailTokens, 4),
+		pinnedUserTokens: cap(config.pinnedUserTokens, 8),
+		chapterBudgetTokens: cap(config.chapterBudgetTokens, 8),
+	};
+}
 
 /** What is known about entries that nothing in the handoff summarizes, so the model can tell whether they matter. */
 function gapLabel(
@@ -580,9 +647,11 @@ function gapLines(
 	entries: readonly LogEntry[],
 	gaps: readonly { from: number; to: number }[],
 	cards: readonly ChapterCard[],
+	max: number,
 	cwd?: string,
 ): string[] {
-	const older = gaps.length > MAX_GAPS ? gaps.slice(0, gaps.length - MAX_GAPS + 1) : [];
+	// More gaps than `max` are merged, oldest first, so that no range goes unnamed.
+	const older = gaps.length > max ? gaps.slice(0, gaps.length - max + 1) : [];
 	const lines = gaps.slice(older.length).map((gap) => gapLabel(entries, gap, cards, cwd));
 	const [first, last] = [older[0], older.at(-1)];
 	if (!first || !last) return lines;
@@ -597,11 +666,16 @@ export function renderHandoffBlock(input: HandoffInput & { readonly cut: Handoff
 		cut,
 		chapters,
 		notebook,
-		config,
 		cal,
 		cwd,
+		maxContext = Number.POSITIVE_INFINITY,
 		fileLists: { readFiles, modifiedFiles },
 	} = input;
+	const config = fitToBudget(input.config, maxContext);
+	// The lists and excerpts have no configured size: they shrink with the same budget.
+	const share = Math.min(1, maxContext / FULL_BUDGET);
+	const names = (all: readonly string[]) => listed(all, Math.ceil(80 * share));
+	const chars = (full: number) => Math.max(300, Math.floor(full * share));
 	const archived = entries.slice(0, Math.max(0, indexOfId(entries, cut.firstKeptEntryId)));
 	// Each message is clipped, so that a long correction is shortened instead of dropped.
 	const userChars = (share: number) => Math.floor((config.pinnedUserTokens / cal.tokensPerChar) * share);
@@ -620,7 +694,8 @@ export function renderHandoffBlock(input: HandoffInput & { readonly cut: Handoff
 	const shownCards = fitBudget(cards.toReversed(), config.chapterBudgetTokens, (card) => card.tokens);
 	const range = (card: ChapterCard) => `${card.fromEntryId} to ${card.toEntryId}`;
 	// A chapter that is left out covers nothing.
-	const gaps = gapLines(entries, uncoveredRanges(entries, shownCards, archived.length), cards, cwd);
+	const uncovered = uncoveredRanges(entries, shownCards, archived.length);
+	const gaps = gapLines(entries, uncovered, cards, Math.max(3, Math.ceil(20 * share)), cwd);
 	// Judged on the whole branch: a later success resolves an error also from behind the cut.
 	const unresolved = findProtectedEntryIds(entries, { tailTokens: 0, tailTurns: 0 }, cal, cwd);
 	const errors = archived.filter((entry) => entry.isError && unresolved.has(entry.id));
@@ -634,24 +709,24 @@ export function renderHandoffBlock(input: HandoffInput & { readonly cut: Handoff
 			"User messages, verbatim",
 			users.filter((user) => pinned.includes(user)).map((user) => user.text),
 		),
-		section("User messages not shown, by entryId", listed(unpinned.map((user) => user.id))),
+		section("User messages not shown, by entryId", names(unpinned.map((user) => user.id))),
 		section("Notebook", notebook?.trim() ? [notebook] : []),
-		section("Files modified", listed(modifiedFiles)),
-		section("Files read", listed(readFiles.filter((path) => !modifiedFiles.includes(path)))),
+		section("Files modified", names(modifiedFiles)),
+		section("Files read", names(readFiles.filter((path) => !modifiedFiles.includes(path)))),
 		...cards
 			.filter((card) => shownCards.includes(card))
 			.map((card) => section(`Chapter ${range(card)} (summary by ${card.modelKey}, not verbatim)`, [card.text])),
 		section(
 			"Latest assistant messages before the cut, excerpts",
-			excerpts(archived, (entry) => entry.kind === "assistant", 1_200),
+			excerpts(archived, (entry) => entry.kind === "assistant", chars(1_200)),
 		),
 		section(
 			"Tool errors not seen resolved, excerpts",
-			excerpts(quoted, () => true, 600),
+			excerpts(quoted, () => true, chars(600)),
 		),
 		section(
 			"Other tool errors not seen resolved, by entryId",
-			listed(errors.filter((entry) => !quoted.includes(entry)).map((entry) => entry.id)),
+			names(errors.filter((entry) => !quoted.includes(entry)).map((entry) => entry.id)),
 		),
 		section(
 			"Archived and not summarized here, by entryId",

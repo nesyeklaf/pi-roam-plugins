@@ -12,10 +12,16 @@ import {
 	useMessages,
 } from "@earendil-works/pi-roam/v1/web";
 import { switchesPage } from "@earendil-works/pi-roam/v1/web/harness";
-import { SessionParts, type SidePartProps, sidePart } from "@earendil-works/pi-roam/v1/web/transcript";
+import {
+	type EntryRendererProps,
+	entryRenderer,
+	SessionParts,
+	type SidePartProps,
+	sidePart,
+} from "@earendil-works/pi-roam/v1/web/transcript";
 import { useEffect, useState } from "react";
 import { ContextTools, SWITCHES } from "./contract.ts";
-import { Inspector, type Status } from "./own.ts";
+import { Inspector, type Status, Stop, type StopReason } from "./own.ts";
 import css from "./pane.module.css";
 import { contextPlugin } from "./plugin.ts";
 import { UNTRUSTED_RETRY_AT } from "./src/diagnostics.ts";
@@ -49,7 +55,7 @@ const messages = contextPlugin.messages({
 		attempts: "Calls",
 		charged: "Reported usage",
 		chargedNote: "Totals for this conversation. Calls without reported usage add no tokens.",
-		failures: "Failed runs in a row",
+		failures: "Failed calls in a row",
 		retryAt: "Paused until",
 		untrusted: "Paused: the saved state is unreadable",
 		candidates: "Chapter candidates",
@@ -78,6 +84,16 @@ const messages = contextPlugin.messages({
 		error_truncated: "Answer cut off",
 		error_validation: "Unusable answer",
 		error_storage: "Save failed",
+		"stop_too-large":
+			"Pi Context did not send this request: it is too large for the model, even after shortening. Save large text as a file so it can be read in parts, then send a shorter message.",
+		stop_unverifiable:
+			"Pi Context did not send this request: it could not check its size. Send your message again. If that fails too, start a new session.",
+		"stop_history-changed":
+			"Pi Context did not send this request: the history changed during the check. Send your message again.",
+		"stop_summary-failed":
+			"Pi Context did not send this request: the summary that would have made it fit failed. Send your message again. If that fails too, switch to a model with a larger context window.",
+		stop_overflow:
+			"The provider rejected this request as too long, and Pi Context could not shorten it safely. Save large text as a file so it can be read in parts, then send a shorter message.",
 	},
 	de: {
 		title: "Pi Context",
@@ -107,7 +123,7 @@ const messages = contextPlugin.messages({
 		attempts: "Aufrufe",
 		charged: "Gemeldeter Verbrauch",
 		chargedNote: "Summen für dieses Gespräch. Aufrufe ohne gemeldeten Verbrauch zählen keine Tokens.",
-		failures: "Fehlläufe in Folge",
+		failures: "Fehlgeschlagene Aufrufe in Folge",
 		retryAt: "Pausiert bis",
 		untrusted: "Pausiert: gespeicherter Stand nicht lesbar",
 		candidates: "Mögliche Kapitel",
@@ -136,6 +152,16 @@ const messages = contextPlugin.messages({
 		error_truncated: "Antwort abgeschnitten",
 		error_validation: "Antwort unbrauchbar",
 		error_storage: "Speichern fehlgeschlagen",
+		"stop_too-large":
+			"Pi Context hat die Anfrage nicht gesendet: Sie ist auch gekürzt zu groß für das Modell. Speichere große Texte als Datei, damit sie in Teilen gelesen werden können, und sende eine kürzere Nachricht.",
+		stop_unverifiable:
+			"Pi Context hat die Anfrage nicht gesendet: Die Größe ließ sich nicht prüfen. Sende deine Nachricht erneut. Schlägt das wieder fehl, starte eine neue Session.",
+		"stop_history-changed":
+			"Pi Context hat die Anfrage nicht gesendet: Der Verlauf hat sich während der Prüfung geändert. Sende deine Nachricht erneut.",
+		"stop_summary-failed":
+			"Pi Context hat die Anfrage nicht gesendet: Die Zusammenfassung, mit der sie gepasst hätte, ist fehlgeschlagen. Sende deine Nachricht erneut. Schlägt das wieder fehl, wechsle zu einem Modell mit größerem Kontextfenster.",
+		stop_overflow:
+			"Der Anbieter hat die Anfrage als zu lang abgelehnt, und Pi Context konnte sie nicht sicher kürzen. Speichere große Texte als Datei, damit sie in Teilen gelesen werden können, und sende eine kürzere Nachricht.",
 	},
 });
 const token = plugin("roamkit.context").sidePart<undefined>("panel");
@@ -153,6 +179,12 @@ export function Pane({ session, conversation }: Pick<SidePartProps<undefined>, "
 		<p>{t("editor")}</p>
 	);
 }
+/** Why a request was not sent, where the person asked. The model never sees this entry. */
+function StopNotice({ reason }: { reason: StopReason }) {
+	const { t } = useMessages(messages);
+	return <ErrorLine text={t(`stop_${reason}`)} />;
+}
+const StopRow = ({ entry }: EntryRendererProps<{ reason: StopReason }>) => <StopNotice reason={entry.data.reason} />;
 function Historian({ historian }: { historian: NonNullable<Status["historian"]> }) {
 	const { t } = useMessages(messages);
 	const { budget, events, candidates, used } = historian;
@@ -250,6 +282,7 @@ function Report({ api, conversation }: { api: Access<typeof Inspector, "configur
 				</button>
 			</header>
 			{error && <ErrorLine text={error} />}
+			{data?.stop && <StopNotice reason={data.stop} />}
 			{data && (
 				<>
 					<section>
@@ -325,6 +358,7 @@ function Report({ api, conversation }: { api: Access<typeof Inspector, "configur
 }
 export default defineFacet((_host, self) => {
 	self.contribute(Translations, messages.translations);
+	entryRenderer(self, Stop, StopRow);
 	const title = messages.message("title");
 	self.contribute(SessionParts, [sidePart({ token, title, icon: HistoryIcon, component: Pane })]);
 	switchesPage(self, ContextTools, {

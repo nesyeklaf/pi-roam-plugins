@@ -34,7 +34,7 @@ export function classifyProviderError(raw: unknown): HistorianErrorClass {
 export interface HistorianLimits {
 	/** Deadline of one provider call. */
 	readonly timeoutMs: number;
-	/** Calls for one chunk, fallback models included. */
+	/** Calls for one chunk. A shorter model list starts over. */
 	readonly maxAttemptsPerRun: number;
 	/** Estimated prompt tokens of one call. */
 	readonly maxRequestInputTokens: number;
@@ -61,9 +61,11 @@ export interface HistorianBudget {
 	/** Totals the providers reported. */
 	readonly inputTokens: number;
 	readonly outputTokens: number;
-	/** Failed runs in a row, and the end of the pause they caused. */
+	/** Failed calls in a row, and the end of the pause they caused. A call counts from before it is made. */
 	readonly failures: number;
 	readonly retryAt: number;
+	/** Calls in a row whose result the session no longer wanted. */
+	readonly aborted?: number;
 }
 
 /** `retryAt` of a state that could not be read: the latest valid `Date`, so no paid call follows. */
@@ -76,16 +78,17 @@ export const emptyBudget = (): HistorianBudget => ({
 	outputTokens: 0,
 	failures: 0,
 	retryAt: 0,
+	aborted: 0,
 });
 
 /** Undefined for anything that is not a budget of this version. */
 export function parseBudget(value: unknown): HistorianBudget | undefined {
 	const saved = value as HistorianBudget | null | undefined;
 	if (saved?.version !== 1) return undefined;
-	const { attempts, inputTokens, outputTokens, failures, retryAt } = saved;
-	const counts = [attempts, inputTokens, outputTokens, failures, retryAt];
+	const { attempts, inputTokens, outputTokens, failures, retryAt, aborted = 0 } = saved;
+	const counts = [attempts, inputTokens, outputTokens, failures, retryAt, aborted];
 	if (!counts.every((count) => Number.isFinite(count) && count >= 0)) return undefined;
-	return { version: 1, attempts, inputTokens, outputTokens, failures, retryAt };
+	return { version: 1, attempts, inputTokens, outputTokens, failures, retryAt, aborted };
 }
 
 /** How many events `BackgroundHistorian.events` keeps. */
@@ -99,8 +102,6 @@ export type HistorianEventType =
 	/** A usable card arrived. */
 	| "response"
 	| "failed"
-	/** `onChapter` returned nothing: the save is not confirmed. */
-	| "delivered"
 	| "committed"
 	/** `onChapter` resolved false: the card was stale or a duplicate. */
 	| "discarded";

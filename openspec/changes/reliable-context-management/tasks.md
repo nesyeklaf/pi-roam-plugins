@@ -12,16 +12,16 @@ Paths such as `src/`, `test/`, `worker.ts` and `README.md` are relative to `pack
 ## 2. P0: Preserve existing sessions and rollback
 
 - [x] 2.1 Provide notebook, reset and compatibility fixtures. `test/durability.test.ts` covers native compaction, empty notes, repeated reads, reset with and without text, v2 cuts and undo.
-- [ ] 2.2 Verify `src/log.ts` and `src/engine.ts` in Durable. Reading, writing and inspecting after compaction must agree on one current note. Reset must not resurrect previous contents.
+- [x] 2.2 Verify `src/log.ts` and `src/engine.ts` in Durable. Reading, writing and inspecting after compaction must agree on one current note. Reset must not resurrect previous contents.
 - [ ] 2.3 Preserve a clean 0.1.0 reference and run the actual upgrade to the working version and back. Verify undo, original output and new writes after restart. Document evidence and rollback in `README.md`.
 
 ## 3. P0: Decide before compaction and verify before sending
 
-- [ ] 3.1 Separate reduction pressure from the full-input send check. Test 380k and 252k working budgets, smaller windows, larger output allowances, system updates, tools, arguments and images. Repeat both count fixtures after restart and model switch. Admit the verified 345k input, reject 472,500, and use a conservative bound or stop when no trustworthy count exists.
+- [x] 3.1 Separate reduction pressure from the full-input send check. Test 380k and 252k working budgets, smaller windows, larger output allowances, system updates, tools, arguments and images. Repeat both count fixtures after restart and model switch. Admit the verified 345k input, reject 472,500, and use a conservative bound or stop when no trustworthy count exists.
 - [x] 3.2 Reject ineffective or oversized swaps without modifying the input state. Verify in `test/safety.test.ts` that selection terminates and only the useful fallback is committed.
-- [ ] 3.3 Replace the blanket threshold decline in `worker.ts` with a side-effect-free check before compaction. Include pending system text and the build-specific native output cap. On each target count summary and main calls separately: projection fits 0/1, only native fits 1/1, neither fits 0/0, failed or insufficient native summary 1/0. Test background execution separately from blocking execution, preserve manual compaction and limit real overflow recovery to one safe attempt.
-- [ ] 3.4 Recheck the rendered input, model and head before committing and dispatching. Inject oversized input, binding failure and commit races. For each unresolved failure assert zero main calls, zero new cuts, an actionable reason separate from the host status and one successful corrected request. Verify cancellation still works when recording the reason fails.
-- [ ] 3.5 Document the pressure and send rules, uncertainty, output reserve and cancellation remedies in `README.md`. Check examples against the Claude and GPT fixtures and show that the reserve is applied only once.
+- [x] 3.3 Replace the blanket threshold decline in `worker.ts` with a side-effect-free check before compaction. Include pending system text and the build-specific native output cap. On each target count summary and main calls separately: projection fits 0/1, only native fits 1/1, neither fits 0/0, failed or insufficient native summary 1/0. Test background execution separately from blocking execution, preserve manual compaction and limit real overflow recovery to one safe attempt.
+- [x] 3.4 Recheck the rendered input, model and head before committing and dispatching. Inject oversized input, binding failure and commit races. For each unresolved failure assert zero main calls, zero new cuts, an actionable reason separate from the host status and one successful corrected request. Verify cancellation still works when recording the reason fails.
+- [x] 3.5 Document the pressure and send rules, uncertainty, output reserve and cancellation remedies in `README.md`. Check examples against the Claude and GPT fixtures and show that the reserve is applied only once.
 
 ## 4. P0: Keep handoffs faithful
 
@@ -31,14 +31,14 @@ Paths such as `src/`, `test/`, `worker.ts` and `README.md` are relative to `pack
 
 ## 5. P0: Repair and configure the historian
 
-- [ ] 5.1 Remove the per-cycle attempt, input and output limits in `src/diagnostics.ts` and `src/historian.ts`, including the related test in `test/historian.test.ts`. Keep the 120-second deadline, the window check and three attempts per run. With a controlled clock, verify that persistent failures across three handoffs and a restart respect the pause, that more than twelve successful chapters in an hour are allowed and that no source range is summarized twice.
-- [ ] 5.2 Simulate provider, validation and storage failures separately. Verify empty, truncated, stale and duplicate responses cannot extend coverage. Untrustworthy persisted state must pause paid work without blocking fallback.
+- [x] 5.1 Remove the per-cycle attempt, input and output limits in `src/diagnostics.ts` and `src/historian.ts`, including the related test in `test/historian.test.ts`. Keep the 120-second deadline, the window check and three attempts per run. With a controlled clock, verify that persistent failures across three handoffs and a restart respect the pause, that more than twelve successful chapters in an hour are allowed and that no source range is summarized twice.
+- [x] 5.2 Simulate provider, validation and storage failures separately. Verify empty, truncated, stale and duplicate responses cannot extend coverage. Untrustworthy persisted state must pause paid work without blocking fallback.
 - [ ] 5.3 Compare the Inspector and `inspect` with the fake provider's call log in `test/pane.test.tsx` and integration fixtures. Verify candidates, starts, answers, commits, use, interval, model, consecutive failures, end of the pause and reported tokens. Exclude secret markers and raw text from display and storage.
-- [ ] 5.4 Run `test/cycle.test.ts` and `test/wiring.test.ts` against the integrated version. Observe a committed chapter in an answered request after restart. Do not count omitted chapters or cancelled requests.
+- [x] 5.4 Run `test/cycle.test.ts` and `test/wiring.test.ts` against the integrated version. Observe a committed chapter in an answered request after restart. Do not count omitted chapters or cancelled requests.
 - [x] 5.5 Set `historianStartRatio` to 0.5 in `src/policy.ts`. Verify the start at 190,000 and 126,000 tokens, no change to the main request before 90%, and the unchanged tool-output pruning ratios.
-- [ ] 5.6 Replace the implicit light model in `selectHistorianModels` with an ordered list per provider and accept the existing single value. Verify order, skipping of unavailable and undersized models, the pause after the last entry and zero calls to unlisted models. Without a list only the main model is called.
+- [x] 5.6 Replace the implicit light model in `selectHistorianModels` with an ordered list per provider and accept the existing single value. Verify order, skipping of unavailable and undersized models, the pause after the last entry and zero calls to unlisted models. Without a list only the main model is called.
 - [ ] 5.7 Add the model order to the Pi Context settings page. First verify that the worker can read a stored per-place setting. Test saving, a restart and a model that is no longer offered.
-- [ ] 5.8 Document start, model order, pauses, the missing usage total and diagnostic interpretation in `README.md`. Verify zero extra calls and a working fallback with the historian disabled.
+- [x] 5.8 Document start, model order, pauses, the missing usage total and diagnostic interpretation in `README.md`. Verify zero extra calls and a working fallback with the historian disabled.
 - [ ] 5.9 Only with explicit approval and a fixed cost ceiling, use synthetic data on the affected provider. Record the failure phase or confirmed use. Fix only demonstrated causes and retest. Without approval the live finding remains open.
 
 ## 6. P1: Recover the full original text

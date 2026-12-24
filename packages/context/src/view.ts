@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Api, ContextView, Message, Model } from "@earendil-works/pi-roam/v1/worker";
-import { buildHandoffCut, type ChunkInput, modelFamily } from "./historian.ts";
+import { buildHandoffCut, type ChunkInput, fitToBudget, modelFamily } from "./historian.ts";
 import { artifacts, bind } from "./log.ts";
 import * as policy from "./policy.ts";
 import { buildPruneCut, entryTokens, findTailStart, planToolPrune, projectEntries } from "./prune.ts";
@@ -67,16 +67,20 @@ export function nextStep(view: View, timestamp: number): { cut?: CutRecord | und
 		tokens: { total, system },
 	} = view;
 	const over = (ratio: number): boolean => total >= ratio * maxContext;
-	// An undone cut would otherwise come back with the next request.
-	const isHeld = view.cuts.some((cut) => view.undone.has(cut.id) && total < cut.tokensBefore * 1.1);
-	if (isHeld && !over(config.fallbackCutRatio)) return {};
+	// A small budget protects a smaller tail, or no handoff could fit it.
+	const fitted = fitToBudget(config, maxContext);
 	const canPrune = over(config.warmPruneRatio) || (cacheCold && total >= config.coldPruneMinTokens);
-	const planned = canPrune ? planToolPrune({ ...view, entries: view.raw, alreadyPruned: view.pruned }) : undefined;
+	const planned = canPrune
+		? planToolPrune({ ...view, config: fitted, entries: view.raw, alreadyPruned: view.pruned })
+		: undefined;
 	const plan = planned && planned.totalSavingsTokens > 0 ? planned : undefined;
 	const canSwap = over(config.historianSwapRatio);
-	const tailId = shown[Math.min(findTailStart(shown, config, cal), shown.length - 1)]?.id;
+	const tailId = shown[Math.min(findTailStart(shown, fitted, cal), shown.length - 1)]?.id;
 	const tail = entries.slice(entries.findIndex(({ id }) => id === tailId));
 	const chunk: ChunkInput = { ...view, protectedTailIds: new Set(tail.map(({ id }) => id)), flush: canSwap };
+	// An undone cut would otherwise come back with the next request. It stops cuts only: chapters are still prepared.
+	const isHeld = view.cuts.some((cut) => view.undone.has(cut.id) && total < cut.tokensBefore * 1.1);
+	if (isHeld && !over(config.fallbackCutRatio)) return over(config.historianStartRatio) ? { chunk } : {};
 	const handoff = (trigger: HandoffCut["trigger"]): HandoffCut | undefined => {
 		const fileLists = collectFileActivity(entries, view.cwd);
 		const carried = { notebook: view.notebook.content, fileLists, tokensBefore: total, overheadTokens: system };
