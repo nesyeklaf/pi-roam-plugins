@@ -1,5 +1,11 @@
 # Copy session link
 
+## [0.1.2]
+
+### Patch Changes
+
+- 40bb07a: Show the verified npm install and update commands first in the package README. Local installation from a checkout remains available. No runtime changes.
+
 ## [0.1.1]
 
 ### Patch Changes
