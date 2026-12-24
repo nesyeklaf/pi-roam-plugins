@@ -1,0 +1,9 @@
+[data-transcript-user="own"] > [data-edit-message] {
+	align-self: flex-end;
+	color: var(--semantic-color-icon-secondary);
+}
+@media (hover: hover) {
+	[data-row-key]:not(:hover, :focus-within) [data-edit-message] {
+		opacity: 0;
+	}
+}
