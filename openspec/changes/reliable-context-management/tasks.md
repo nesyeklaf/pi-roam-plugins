@@ -70,8 +70,8 @@ Start groups 7 to 9 only after groups 1 to 6 pass, so failures can be traced to 
 
 ## 10. Integration acceptance for 0.2.0
 
-- [ ] 10.1 Run `npm run check`, `npm test` and `npm run test:page` in isolation on a supported Node version. Record tool versions and failures. Repeat cancellation and compaction acceptance against the actual active build and the development dependency with the identifiers from 1.4. A matching version label alone is insufficient. Block release on unverified targets or unexplained failures.
-- [ ] 10.2 Exercise all three specs together in synthetic long sessions with a working, disabled and failing historian. Stop on silent loss, invalid tool sequences, an endless retry loop or known unsafe dispatch. Repeat 2.3 with step replacements, archived chapters and rules present, and verify the return to 0.1.0.
+- [x] 10.1 Run `npm run check`, `npm test` and `npm run test:page` in isolation on a supported Node version. Record tool versions and failures. Repeat cancellation and compaction acceptance against the actual active build and the development dependency with the identifiers from 1.4. A matching version label alone is insufficient. Block release on unverified targets or unexplained failures.
+- [x] 10.2 Exercise all three specs together in synthetic long sessions with a working, disabled and failing historian. Stop on silent loss, invalid tool sequences, an endless retry loop or known unsafe dispatch. Repeat 2.3 with step replacements, archived chapters and rules present, and verify the return to 0.1.0.
 
 ## Workflow follow-up
 

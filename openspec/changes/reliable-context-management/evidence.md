@@ -107,3 +107,22 @@ Limits: a step that is wrongly reported as finished and that nobody contradicts 
 An independent review approved the archive, reading a chapter by ID and the standing rules, the rules at `61d648c`. Tests: `test/archive.test.ts`, `test/rules.test.ts`, `test/pane-access.test.ts`, `test/pane.test.tsx`. Earlier versions of the rules accepted text from a mentioned file, a widget script and another plugin as the user's words, and let a queued message override a later change in the side pane. Both are now tests.
 
 Limits: Pi Context cannot check that a rule means the same as the cited message; the side pane shows an excerpt. Text of a prompt template counts as typed. Whether a real model uses the `rules` and `step` tools well is not known.
+
+## 10.2 Long sessions and version change
+
+`scripts/long-session.mjs`, 600 rounds and a check after each of the 714 main requests, at `2a7d024` on both builds with the same numbers. Peak is the largest request relative to its limit. Each session stops once, on purpose, at a message of 1.5 million characters.
+
+| Model and historian | Peak | Historian calls | Cache rebuilds |
+| --- | ---: | ---: | ---: |
+| Claude, working | 0.894 | 48 | 16 |
+| Claude, disabled | 0.950 | 0 | 18 |
+| Claude, failing | 0.950 | 3 | 18 |
+| GPT, working | 0.899 | 51 | 24 |
+| GPT, disabled | 0.944 | 0 | 28 |
+| GPT, failing | 0.944 | 3 | 28 |
+
+Six mutations (size check, gaps, rules, tool pairs, goal, stop reason) each make the script fail. `scripts/version-change.mjs` passes on both builds with manifest versions 0.1.0 and 0.2.0, including step replacements, archived chapters and rules.
+
+Known defect, cost only: when old tool output is shortened, an outdated rules list before it is removed too. The provider then reprocesses 10,000 to 99,000 more estimated tokens in that request (four cases). Nothing is lost.
+
+Not proven: real providers and their token counts.
