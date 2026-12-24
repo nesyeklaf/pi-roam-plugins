@@ -1,20 +1,32 @@
 # Edit Message
 
-Revise your own prompt in Pi Roam’s native composer without losing your regular draft. **Send changes the active conversation for everyone in the session.**
+Use Pi Roam's composer to revise an earlier prompt. Your draft stays separate, and later messages remain visible while you edit.
 
-![A prompt open for editing in the native composer with Abort and Send controls](https://raw.githubusercontent.com/nesyeklaf/pi-roam-plugins/main/packages/edit-message/assets/screenshot.png)
+**When you send the edit, everyone in the session switches to the new branch.** Messages that followed the original prompt disappear from view. Pi keeps the original branch, but this plugin can't switch back to it. To keep both conversations in the sidebar, use [Fork from here](https://github.com/nesyeklaf/pi-roam-plugins/tree/main/packages/fork) instead.
+
+![Clicking the pencil, revising a prompt and choosing Abort to discard the edit](https://raw.githubusercontent.com/nesyeklaf/pi-roam-plugins/main/packages/edit-message/assets/demo.gif)
+
+## Usage
+
+1. Wait for Pi to finish, then click the pencil below the right edge of your prompt in the main conversation.
+2. Change the text. For example, add "Include a short example" to a request for release notes. Type `@` to see available mentions or start with `/` to choose a prompt template. Both menus show suggestions for this session.
+3. Choose **Abort** to discard your edits and return to your draft. To submit the revision, choose **Send** or use your usual send shortcut.
+
+Press **Escape** to cancel. If a suggestion menu is open, the first press closes it. Cancelling or reloading before you send discards the edit without creating a branch or contacting the model.
 
 ## Install
 
-Install as a Pi owner with Pi Roam running. Choose one source for `roamkit.edit-message`; no other package from this repository is required. If you use `david.edit-message`, disable it first (see below).
+`roamkit.edit-message` works on its own. Install it from npm or a local checkout, not both.
 
-**[npm](https://www.npmjs.com/package/@nesyeklaf/pi-roam-edit-message) (recommended):** No checkout required.
+### [npm](https://www.npmjs.com/package/@nesyeklaf/pi-roam-edit-message)
 
 ```sh
 pi-roam plugin install npm:@nesyeklaf/pi-roam-edit-message
 ```
 
-**Local checkout:** Run the install command from the repository root. Keep the checkout in place: Pi Roam loads the folder directly. For an existing installation under the old layout, use the [migration guide](https://github.com/nesyeklaf/pi-roam-plugins/blob/main/docs/migration.md) instead.
+### Local checkout
+
+If you installed the plugin before it moved to `packages/`, [follow the migration guide](https://github.com/nesyeklaf/pi-roam-plugins/blob/main/docs/migration.md) instead.
 
 ```sh
 git clone https://github.com/nesyeklaf/pi-roam-plugins.git
@@ -22,49 +34,45 @@ cd pi-roam-plugins
 pi-roam plugin install ./packages/edit-message
 ```
 
-### Switching from david.edit-message
-
-The original plugin changes branches when you click its pencil. To avoid two pencil actions, turn it off before installing this version:
-
-```sh
-pi-roam plugin off david.edit-message
-```
-
-The two plugins have distinct IDs. Installing this version does not restore a previously hidden branch.
+Keep the checkout in place. Pi Roam loads the plugin directly from `packages/edit-message`.
 
 ## Updates
 
-- **Local:** Run `git pull --ff-only` from the checkout root, then `pi-roam apply`. If dependencies changed, run `npm ci --ignore-scripts` before applying. Review other pending plugin changes first.
-- **npm:** Run `pi-roam plugin update npm:@nesyeklaf/pi-roam-edit-message`. See the [changelog](https://github.com/nesyeklaf/pi-roam-plugins/blob/main/packages/edit-message/CHANGELOG.md).
+For an npm installation, run:
+
+```sh
+pi-roam plugin update npm:@nesyeklaf/pi-roam-edit-message
+```
+
+**Local checkout:** Run `git pull --ff-only` from the repository root. If dependencies changed, run `npm ci --ignore-scripts`. Check **Plugins** before you run `pi-roam apply`: it applies pending changes to all plugins.
+
+[Changelog](https://github.com/nesyeklaf/pi-roam-plugins/blob/main/packages/edit-message/CHANGELOG.md)
 
 ## Compatibility
 
-Tested with Pi Roam 1.11.0. Supported range: `^1.11.0`. Requires the built-in plugins `pi.harness`, `pi.sessions` and `pi.transcript`.
+We tested this plugin with Pi Roam 1.11.0 on Windows and Linux. It also supports later 1.x versions (`^1.11.0`).
 
-## Usage
-
-1. Wait for Pi to finish, then select the pencil on your prompt. Later turns stay visible while you edit.
-2. For example, append `Include a short example.` to `Draft a release note for the new search filters.` Type `@` to select a mention, or start with `/` to choose a prompt template. Suggestions come from this session.
-3. Choose **Abort** to return to your regular draft, or use **Send** or your configured send shortcut to submit the revision.
-
-**Escape** closes an open suggestion menu first. With the menu closed, **Escape** cancels the edit. Cancelling creates no branch and sends nothing. Reloading before sending also exits edit mode.
+Required built-in plugins: `pi.harness`, `pi.sessions` and `pi.transcript`.
 
 ## Permissions and privacy
 
-You need **Send** and **Configure** access to the session. The session worker checks authorship and returns the prompt text and mention chips for editing, not the contents of referenced files. Roam resolves mentions again when you send.
+You need **Send** and **Configure** access to the session. Pi checks that you wrote the prompt. The editor loads your text and mentions, not the contents of the files you mentioned. Pi resolves those references again when you send.
 
-Once Pi accepts the revision, the plugin switches the session to a new branch. Later messages on the old branch disappear from everyone’s active view. Pi keeps the old branch, but this plugin has no branch picker. For two sessions in the sidebar, use [Fork from here](https://github.com/nesyeklaf/pi-roam-plugins/tree/main/packages/fork) instead. Neither action undoes file changes or other tool effects.
+The plugin switches branches only after Pi accepts your revision. The switch doesn't undo file edits or other actions that tools have already taken.
 
 ## Limits
 
-- Edit only your own supported text prompts in the idle main conversation. The editor has no attachment controls or session commands. The pencil depends on Roam’s transcript markup.
-- The plugin refuses prompts that include a digest of people-only chat. A new branch cannot replay that context, so editing would silently drop it.
-- Before sending, the plugin checks whether the conversation has changed. If it has, the plugin refuses the stale edit. Reopen the prompt and review the new history.
-- That check cannot make sending and switching a single operation. Another message can arrive between them. If the connection drops, Pi may have received the revision even if the old branch is visible. Check before resending. Abort cannot recall a submitted prompt.
+- Installing this plugin won't restore a previously hidden branch.
+- You can edit your own text prompts only when the main conversation is idle. The editor has no attachment controls or session commands. Changes to Pi Roam's transcript markup can hide the pencil.
+- If a prompt includes a summary of chat between people, the plugin refuses the edit. The new branch can't reproduce that context.
+- If the conversation changes before you send, the plugin rejects the edit. Review the new messages and reopen the prompt. The plugin checks again before switching branches, but a message can still arrive between the check and the switch.
+- If the connection drops or the plugin reports a conflict, **check before resending**. Pi may already be processing the revision on a separate branch even if you still see the original. **Abort** can't recall a submitted prompt.
 
 ## Development
 
-Use Node.js 26.15.1 or later in a [source checkout](https://github.com/nesyeklaf/pi-roam-plugins/tree/main). For browser tests, set `PI_ROAM_BROWSER_TESTS=1` and point `CHROMIUM_BIN` at the Chrome or Chromium executable. Run from the repository root:
+Use Node.js 26.15.1 or later. To run browser tests, set `PI_ROAM_BROWSER_TESTS=1` and point `CHROMIUM_BIN` to your Chrome or Chromium executable.
+
+Run these commands from the [repository root](https://github.com/nesyeklaf/pi-roam-plugins/tree/main):
 
 ```sh
 npm ci --ignore-scripts
@@ -72,11 +80,13 @@ npm run check --workspace @nesyeklaf/pi-roam-edit-message
 npm test --workspace @nesyeklaf/pi-roam-edit-message
 ```
 
-The tests cover author checks, stale edits, Abort, draft isolation and both suggestion menus. [Contributing](https://github.com/nesyeklaf/pi-roam-plugins/blob/main/CONTRIBUTING.md) · [Security](https://github.com/nesyeklaf/pi-roam-plugins/blob/main/SECURITY.md)
+The tests cover authorship, changes during an edit, draft recovery, **Abort** and both suggestion menus.
+
+[Contributing](https://github.com/nesyeklaf/pi-roam-plugins/blob/main/CONTRIBUTING.md) · [Security](https://github.com/nesyeklaf/pi-roam-plugins/blob/main/SECURITY.md)
 
 ## Credits
 
-Adapted by nesyeklaf from [David Gasquez’s Edit Message](https://github.com/davidgasquez/dotfiles/tree/0374c64bf7b6ba85344e46a53b08052a5b47ae10/modules/agents/pi-roam/plugins/edit-message).
+Edit Message (`roamkit.edit-message`) is a hard fork of [David Gasquez’s Edit Message](https://github.com/davidgasquez/dotfiles/tree/0374c64bf7b6ba85344e46a53b08052a5b47ae10/modules/agents/pi-roam/plugins/edit-message) (`david.edit-message`). I maintain it independently so I can keep changing how edits and branch switching work.
 
 ## License
 

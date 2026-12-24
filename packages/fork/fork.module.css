@@ -2,8 +2,15 @@
 	opacity: 0.65;
 	align-self: center;
 }
-[data-transcript-user] > .button {
-	align-self: flex-end;
+/* Roam's grid reserves the first two rows for the bubble and its native footer. */
+[data-transcript-user="own"] > .button {
+	grid-area: 3 / 1 / 4 / -1;
+	justify-self: end;
+	margin-block-start: var(--semantic-dimension-space-gap-x-small);
+}
+/* Reserve one compact IconButton only when the pencil is present, in either mount order. */
+[data-transcript-user="own"]:has(> [data-edit-message]) > .button {
+	margin-inline-end: calc(var(--semantic-dimension-size-small) + var(--semantic-dimension-space-gap-x-small));
 }
 .button:hover,
 .button:focus-visible {

@@ -1,9 +1,10 @@
+/* Leave the bubble and its native footer in their own grid rows. */
 [data-transcript-user="own"] > [data-edit-message] {
-	align-self: flex-end;
-	color: var(--semantic-color-icon-secondary);
+	grid-area: 3 / 1 / 4 / -1;
+	justify-self: end;
+	margin-block-start: var(--semantic-dimension-space-gap-x-small);
+	opacity: 0.65;
 }
-@media (hover: hover) {
-	[data-row-key]:not(:hover, :focus-within) [data-edit-message] {
-		opacity: 0;
-	}
+[data-transcript-user="own"] > [data-edit-message]:is(:hover, :focus-visible) {
+	opacity: 1;
 }

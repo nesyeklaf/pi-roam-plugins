@@ -45,7 +45,7 @@ write("package.json", {
 	homepage: `${url}/tree/main/${dir}#readme`,
 	bugs: { url: `${url}/issues` },
 	publishConfig: { access: "public" },
-	files: ["plugin.json", "*.ts", "*.tsx", "*.css", "assets/screenshot.png", "CHANGELOG.md", "LICENSE", "README.md"],
+	files: ["plugin.json", "*.ts", "*.tsx", "*.css", "assets/demo.gif", "CHANGELOG.md", "LICENSE", "README.md"],
 	engines: json("package.json").engines,
 	peerDependencies: { [sdk]: `^${host}` },
 	scripts: {
@@ -58,5 +58,5 @@ copyFileSync("LICENSE", `${dir}/LICENSE`);
 mkdirSync(`${dir}/assets`);
 writeFileSync(`${dir}/CHANGELOG.md`, `# ${title}\n\n## [${version}]\n\n- TODO: Describe the initial release.\n`);
 console.log(
-	`Created ${dir}. Run npm install --ignore-scripts. Replace TODOs, add behavior, tests, screenshot and catalog entry before review.`,
+	`Created ${dir}. Run npm install --ignore-scripts. Replace TODOs, add behavior, tests, a short demo GIF and catalog entry before review.`,
 );

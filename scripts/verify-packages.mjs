@@ -46,7 +46,9 @@ try {
 			...readdirSync(dir).filter((f) => /\.(tsx?|css)$/.test(f)),
 			...(pkg.files.includes("src") ? readdirSync(`${dir}/src`).map((f) => `src/${f}`) : []),
 		];
-		if (pkg.files.includes("assets/screenshot.png")) expected.push("assets/screenshot.png");
+		for (const asset of ["assets/demo.gif", "assets/screenshot.png"]) {
+			if (pkg.files.includes(asset)) expected.push(asset);
+		}
 		assert.deepEqual(
 			packed.files.map((f) => f.path).sort(),
 			expected.sort(),
