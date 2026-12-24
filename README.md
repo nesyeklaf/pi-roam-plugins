@@ -1,6 +1,6 @@
 # Pi Roam plugins
 
-Start a private conversation from an earlier message, revise a prompt, or link to another session. Each plugin works independently in [Pi Roam](https://docs.earendil.com/pi/latest/roam), not in the Pi CLI.
+Start a private conversation from an earlier message, revise a prompt, link to another session, or keep long sessions within the context window. Each plugin works independently in [Pi Roam](https://docs.earendil.com/pi/latest/roam), not in the Pi CLI.
 
 ## Install
 
@@ -36,6 +36,18 @@ pi-roam plugin install npm:@nesyeklaf/pi-roam-session-link
 
 <a href="https://github.com/nesyeklaf/pi-roam-plugins/tree/main/packages/session-link"><img width="320" alt="Copying a link from the sidebar without opening the session" src="https://raw.githubusercontent.com/nesyeklaf/pi-roam-plugins/main/packages/session-link/assets/demo.gif"></a>
 
+### [Pi Context](https://github.com/nesyeklaf/pi-roam-plugins/tree/main/packages/context)
+
+Keep long sessions within the model's context window. Old tool output and finished work get shorter in each request, while the saved conversation stays unchanged. Its historian makes **additional model calls** that use your provider quota.
+
+Not yet on npm. Use a [local checkout](#local-checkout) for now. After the first release:
+
+```sh
+pi-roam plugin install npm:@nesyeklaf/pi-roam-context
+```
+
+<a href="https://github.com/nesyeklaf/pi-roam-plugins/tree/main/packages/context"><img width="320" alt="The Pi Context side pane with a standing rule, historian usage and cuts" src="https://raw.githubusercontent.com/nesyeklaf/pi-roam-plugins/main/packages/context/assets/screenshot.png"></a>
+
 ### Local checkout
 
 If you installed a plugin before its folder moved to `packages/`, [follow the migration guide](https://github.com/nesyeklaf/pi-roam-plugins/blob/main/docs/migration.md) before updating. For a new checkout, clone the repository once:
@@ -51,6 +63,7 @@ Run only the commands you need. Keep the checkout where it is. Pi Roam loads the
 pi-roam plugin install ./packages/fork
 pi-roam plugin install ./packages/edit-message
 pi-roam plugin install ./packages/session-link
+pi-roam plugin install ./packages/context
 ```
 
 ## Updates
@@ -61,7 +74,7 @@ pi-roam plugin install ./packages/session-link
 
 ## Compatibility
 
-We tested all three plugins with Pi Roam 1.11.0 on Windows and Linux. They also support later 1.x versions (`^1.11.0`).
+We tested all plugins with Pi Roam 1.11.0 on Windows and Linux. They also support later 1.x versions (`^1.11.0`).
 
 ## Development
 
@@ -77,7 +90,7 @@ npm run test:integration
 npm run verify:packages
 ```
 
-The integration test runs all three plugins together. The package check installs each plugin on its own, first from the checkout and then from the archive that npm would publish.
+The integration test runs Fork from here, Edit Message and Copy session link together. The package check installs each plugin on its own, first from the checkout and then from the archive that npm would publish.
 
 [Contributing](https://github.com/nesyeklaf/pi-roam-plugins/blob/main/CONTRIBUTING.md) · [Security](https://github.com/nesyeklaf/pi-roam-plugins/blob/main/SECURITY.md) · [Release process](https://github.com/nesyeklaf/pi-roam-plugins/blob/main/docs/releasing.md) · [Changelog](https://github.com/nesyeklaf/pi-roam-plugins/blob/main/CHANGELOG.md)
 
@@ -88,6 +101,6 @@ I maintain two hard forks of David Gasquez’s plugins so I can develop new feat
 - **Fork from here** is based on [Duplicate Session](https://github.com/davidgasquez/dotfiles/tree/a8b052b9e5728ee83f5f143e302048e433b98649/modules/agents/pi-roam/plugins/duplicate-session).
 - **Edit Message** is based on [the original Edit Message](https://github.com/davidgasquez/dotfiles/tree/0374c64bf7b6ba85344e46a53b08052a5b47ae10/modules/agents/pi-roam/plugins/edit-message).
 
-**Copy session link** is an original plugin by nesyeklaf.
+**Copy session link** is an original plugin by nesyeklaf. **Pi Context** ports nesyeklaf's [CLI extension](https://github.com/nesyeklaf/pi-context/tree/98942ed).
 
 [MIT license](https://github.com/nesyeklaf/pi-roam-plugins/blob/main/LICENSE).

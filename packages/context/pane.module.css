@@ -1,0 +1,121 @@
+.pane {
+	box-sizing: border-box;
+	height: 100%;
+	overflow: auto;
+	padding: 16px;
+	user-select: text;
+	font-variant-numeric: tabular-nums;
+	overflow-wrap: anywhere;
+}
+.pane section {
+	padding: 16px 0;
+	border-bottom: 1px solid var(--semantic-color-border-secondary);
+}
+.pane header,
+.pane section > div {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	padding: 4px 0;
+}
+.pane progress {
+	width: 100%;
+	height: 9px;
+	margin-bottom: 12px;
+	accent-color: #5685dc;
+}
+.pane button {
+	font: inherit;
+	background: transparent;
+	color: inherit;
+	border: 1px solid var(--semantic-color-border-secondary);
+	padding: 4px 9px;
+	border-radius: 7px;
+	cursor: pointer;
+}
+.pane button:hover {
+	background: var(--semantic-color-background-fill-ghost-neutral-hover);
+}
+.pane button:disabled,
+.pane small {
+	opacity: 0.65;
+}
+.pane details {
+	padding: 14px 0;
+}
+.pane summary {
+	cursor: pointer;
+}
+.total {
+	font-size: 1.55em;
+	font-weight: 550;
+	letter-spacing: -0.03em;
+}
+.pane ul {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+}
+.pane li {
+	padding: 6px 0;
+}
+.pane li small {
+	display: block;
+}
+.pane textarea {
+	box-sizing: border-box;
+	width: 100%;
+	min-height: 3em;
+	resize: vertical;
+	font: inherit;
+	color: inherit;
+	background: transparent;
+	border: 1px solid var(--semantic-color-border-secondary);
+	border-radius: 7px;
+	padding: 6px 9px;
+}
+.block {
+	display: block;
+}
+.rule {
+	white-space: pre-wrap;
+}
+.actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	padding-top: 4px;
+}
+.cited {
+	margin: 4px 0 0;
+	padding-left: 8px;
+	border-left: 3px solid var(--semantic-color-border-secondary);
+	font-size: smaller;
+}
+.cited blockquote {
+	margin: 0;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+/* Without these, a narrow pane breaks button labels letter by letter and clips the last button. */
+.pane section > div:has(> span[title]) {
+	flex-wrap: wrap;
+}
+.pane section > div > span[title] {
+	flex: 1 1 11em;
+}
+.pane button {
+	white-space: nowrap;
+}
+.pane ul + textarea {
+	margin-top: 12px;
+}
+/* Label and value rows wrap as a whole instead of breaking words. */
+.pane section > div {
+	flex-wrap: wrap;
+}
+.pane section > div > b {
+	margin-inline-start: auto;
+	text-align: right;
+}

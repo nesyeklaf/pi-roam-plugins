@@ -1,6 +1,6 @@
 # Standalone package review
 
-Baseline: `512bbcb`. Reviewed against the published Pi Roam 1.11.0 SDK. The workspace move changes paths and npm names, not `roamkit.*` IDs or stored session formats.
+Baseline: `512bbcb`. Reviewed against the published Pi Roam 1.11.0 SDK. The workspace move changes paths and npm names, not plugin IDs or stored session formats.
 
 ## Fork from here
 
