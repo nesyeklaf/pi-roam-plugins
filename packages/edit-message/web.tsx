@@ -126,7 +126,6 @@ function Pencils({ session, conversation }: Source) {
 							<IconButton
 								data-edit-message={entry}
 								hierarchy="tertiary"
-								density="default"
 								title={t("title")}
 								aria-label={t("title")}
 								disabled={opening.pending || !!editing}

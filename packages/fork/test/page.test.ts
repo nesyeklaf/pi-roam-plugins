@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { it } from "node:test";
@@ -84,40 +84,10 @@ it("forks from both authors without touching the original", { skip: BROWSER_SKIP
 				selector,
 			);
 		}
-		if (process.env.PI_ROAM_SCREENSHOTS === "1") {
-			// Hover the prompt so the native tooltip does not cover the reply.
-			await browser.settled("[data-transcript-answer-foot]");
-			const box = await browser.box(prompt);
-			await browser.call("Input.dispatchMouseEvent", {
-				type: "mouseMoved",
-				x: box.x + box.width / 2,
-				y: box.y + box.height / 2,
-			});
-			await browser.wait(`(() => {
-				const trigger = document.querySelector('${prompt}[data-popup-open]');
-				const tooltip = document.querySelector('[data-base-ui-portal] [data-side][data-open]');
-				return trigger && tooltip && tooltip.innerText === trigger.ariaLabel &&
-                    !tooltip.closest("[data-starting-style]") && !tooltip.querySelector("[data-starting-style]") &&
-                    getComputedStyle(tooltip).opacity === "1" &&
-					!tooltip.getAnimations({subtree: true}).some(a => a.playState === 'running');
-			})()`);
-			await browser.evaluate(
-				`new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))`,
-			);
-			const user = await browser.box('[data-transcript-user="own"]');
-			const foot = await browser.box("[data-transcript-answer-foot]");
-			const clip = {
-				x: user.x - 68,
-				y: user.y - 60,
-				width: user.width + 136,
-				height: foot.y + foot.height - user.y + 88,
-				scale: 2,
-			};
-			const { data } = (await browser.call("Page.captureScreenshot", { format: "png", clip })) as { data: string };
-			const assets = join(import.meta.dirname, "../assets");
-			await mkdir(assets, { recursive: true });
-			await writeFile(join(assets, "screenshot.png"), Buffer.from(data, "base64"));
-		}
+		const bubble = await browser.box('[data-transcript-user="own"] > :first-child');
+		const split = await browser.box(prompt);
+		assert.ok(split.y >= bubble.y + bubble.height);
+		assert.ok(Math.abs(split.x + split.width - bubble.x - bubble.width) < 1);
 		await browser.click(reply);
 		await browser.wait(
 			`document.querySelector('[data-coding-row][aria-current="page"]')?.innerText.includes('Fork of My session')`,

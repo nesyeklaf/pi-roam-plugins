@@ -14,7 +14,7 @@ Try a different follow-up without changing the original conversation. The new se
 pi-roam plugin install npm:@nesyeklaf/pi-roam-fork
 ```
 
-[![Fork from here beside a reply](https://raw.githubusercontent.com/nesyeklaf/pi-roam-plugins/main/packages/fork/assets/screenshot.png)](https://github.com/nesyeklaf/pi-roam-plugins/tree/main/packages/fork)
+[![Clicking Fork below a prompt opens a private session without the later reply](https://raw.githubusercontent.com/nesyeklaf/pi-roam-plugins/main/packages/fork/assets/demo.gif)](https://github.com/nesyeklaf/pi-roam-plugins/tree/main/packages/fork)
 
 ### [Edit Message](https://github.com/nesyeklaf/pi-roam-plugins/tree/main/packages/edit-message)
 
@@ -24,7 +24,7 @@ Edit a prompt you sent earlier. **Abort** brings back your draft. **Send** switc
 pi-roam plugin install npm:@nesyeklaf/pi-roam-edit-message
 ```
 
-[![Editing a prompt in the Pi Roam composer](https://raw.githubusercontent.com/nesyeklaf/pi-roam-plugins/main/packages/edit-message/assets/screenshot.png)](https://github.com/nesyeklaf/pi-roam-plugins/tree/main/packages/edit-message)
+[![Clicking the pencil, revising a prompt and choosing Abort to discard the edit](https://raw.githubusercontent.com/nesyeklaf/pi-roam-plugins/main/packages/edit-message/assets/demo.gif)](https://github.com/nesyeklaf/pi-roam-plugins/tree/main/packages/edit-message)
 
 ### [Copy session link](https://github.com/nesyeklaf/pi-roam-plugins/tree/main/packages/session-link)
 
@@ -34,7 +34,7 @@ Right-click a session in the Coding sidebar and choose **Copy session link**. Yo
 pi-roam plugin install npm:@nesyeklaf/pi-roam-session-link
 ```
 
-<a href="https://github.com/nesyeklaf/pi-roam-plugins/tree/main/packages/session-link"><img width="320" alt="Copy session link in the Coding sidebar menu" src="https://raw.githubusercontent.com/nesyeklaf/pi-roam-plugins/main/packages/session-link/assets/screenshot.png"></a>
+<a href="https://github.com/nesyeklaf/pi-roam-plugins/tree/main/packages/session-link"><img width="320" alt="Copying a link from the sidebar without opening the session" src="https://raw.githubusercontent.com/nesyeklaf/pi-roam-plugins/main/packages/session-link/assets/demo.gif"></a>
 
 ### Local checkout
 

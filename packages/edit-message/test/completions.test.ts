@@ -100,18 +100,6 @@ it(
 			await browser.wait(`document.querySelector('${draft}').textContent==='Unsent draft'`);
 			await browser.click("[data-edit-message]");
 			await browser.wait(`${field}?.textContent === '${question}' && document.activeElement===${field}`);
-			if (process.env.PI_ROAM_SCREENSHOTS === "1") {
-				await browser.call("Input.insertText", { text: " Include a short example." });
-				await browser.settled("[data-message-editor]");
-				const box = await browser.box("[data-message-editor]");
-				const clip = { x: box.x - 42, y: box.y - 6, width: box.width + 84, height: box.height + 16, scale: 2 };
-				const { data } = (await browser.call("Page.captureScreenshot", { format: "png", clip })) as {
-					data: string;
-				};
-				const assets = join(import.meta.dirname, "../assets");
-				await mkdir(assets, { recursive: true });
-				await writeFile(join(assets, "screenshot.png"), Buffer.from(data, "base64"));
-			}
 			assert.equal(
 				await browser.evaluate(
 					`Array.from(document.querySelectorAll('${draft}')).filter(el=>el.getClientRects().length).length`,

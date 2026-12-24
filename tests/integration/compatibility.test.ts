@@ -9,6 +9,7 @@ import {
 	ids,
 	openPage,
 	owner,
+	PHONE,
 	TEST_MODEL_PROVIDER,
 	testModelProvider,
 } from "@earendil-works/pi-roam/v1/testing";
@@ -55,6 +56,23 @@ it("edits a prompt, forks its revision and copies the original session link", { 
 		const prompt = '[data-transcript-user="own"]:has([data-edit-message]):has([data-fork-entry])';
 		const transcript = 'document.querySelector("[data-transcript]")';
 		await browser.wait(`${transcript}?.innerText.includes('Search results') && document.querySelector('${prompt}')`);
+		async function checkActions() {
+			await browser.settled(prompt);
+			const bubble = await browser.box(`${prompt} > :first-child`);
+			const fork = await browser.box(`${prompt} [data-fork-entry]`);
+			const edit = await browser.box(`${prompt} [data-edit-message]`);
+			assert.ok(fork.y >= bubble.y + bubble.height && fork.y < bubble.y + bubble.height + 10);
+			assert.equal(fork.y, edit.y);
+			assert.equal(fork.height, edit.height);
+			const gap = edit.x - fork.x - fork.width;
+			assert.ok(gap >= 0 && gap <= 10, `Unexpected gap: ${gap}`);
+			assert.ok(Math.abs(edit.x + edit.width - bubble.x - bubble.width) < 1);
+		}
+		await checkActions();
+		await browser.size(PHONE);
+		await checkActions();
+		await browser.size(DESKTOP);
+		await checkActions();
 		await browser.click(`${prompt} [data-edit-message]`);
 		const editor = 'document.querySelector("[data-message-editor] [data-message]")';
 		await browser.wait(`${editor}?.textContent === 'Find matches' && document.activeElement === ${editor}`);
@@ -63,6 +81,7 @@ it("edits a prompt, forks its revision and copies the original session link", { 
 		await browser.wait(
 			`!${editor} && ${transcript}?.dataset.transcript !== '${ROOT_MAIN}' && document.querySelector('${prompt}')?.innerText.includes('Find matches by title')`,
 		);
+		await checkActions();
 		await browser.click(`${prompt} [data-fork-entry]`);
 		const active = "document.querySelector('[data-coding-row][aria-current=page]')";
 		await browser.wait(

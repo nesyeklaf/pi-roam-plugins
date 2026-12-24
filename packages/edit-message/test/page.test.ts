@@ -87,7 +87,12 @@ it(
 				const pencil = `document.querySelectorAll('[data-edit-message]')[${index}]`;
 				await browser.wait(pencil);
 				const id = await browser.evaluate<string>(`${pencil}.dataset.editMessage`);
-				await browser.click(`[data-edit-message="${id}"]`);
+				const selector = `[data-edit-message="${id}"]`;
+				const bubble = await browser.box(`[data-transcript-user="own"]:has(${selector}) > :first-child`);
+				const button = await browser.box(selector);
+				assert.ok(button.y >= bubble.y + bubble.height);
+				assert.ok(Math.abs(button.x + button.width - bubble.x - bubble.width) < 1);
+				await browser.click(selector);
 				await browser.wait(`${editor}?.textContent === '${original}' && document.activeElement === ${editor}`);
 			}
 			async function intact() {
