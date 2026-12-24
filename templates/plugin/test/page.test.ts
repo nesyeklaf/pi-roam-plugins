@@ -6,7 +6,7 @@ import { BROWSER_SKIP, DESKTOP, openPage, owner } from "@earendil-works/pi-roam/
 it("loads __title__ without other community plugins", { skip: BROWSER_SKIP }, async () => {
 	const ctx = withAbortSignal(AbortSignal.timeout(55000), BACKGROUND_CONTEXT);
 	const page = await openPage(
-		{ leaveOut: ["ssh"], plugins: [`${import.meta.dirname}/..`], as: owner, viewport: DESKTOP },
+		{ leaveOut: ["ssh"], idleMs: 120_000, plugins: [`${import.meta.dirname}/..`], as: owner, viewport: DESKTOP },
 		ctx,
 	);
 	try {

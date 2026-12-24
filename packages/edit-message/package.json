@@ -39,7 +39,7 @@
 	},
 	"scripts": {
 		"check": "biome ci . && tsc -p . && pi-roam plugin check .",
-		"test": "node --import @earendil-works/pi-roam/v1/testing/register --test --test-timeout=90000 \"test/*.test.ts\""
+		"test": "node --import @earendil-works/pi-roam/v1/testing/register --test --test-concurrency=1 --test-timeout=90000 \"test/*.test.ts\""
 	},
 	"devDependencies": {
 		"@earendil-works/pi-roam": "1.11.0"

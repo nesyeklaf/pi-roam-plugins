@@ -19,6 +19,7 @@ it("edits a prompt, forks its revision and copies the original session link", { 
 	const page = await openPage(
 		{
 			leaveOut: ["ssh"],
+			idleMs: 120_000,
 			plugins: [`${packages}/edit-message`, `${packages}/fork`, `${packages}/session-link`, TEST_MODEL_PROVIDER],
 			as: owner,
 			viewport: DESKTOP,
