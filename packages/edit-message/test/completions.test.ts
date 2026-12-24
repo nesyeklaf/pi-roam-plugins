@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { it } from "node:test";
 import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/pi-roam/v1";
@@ -32,8 +31,10 @@ it(
 			ctx,
 		);
 		const { browser, server, as } = page;
-		const folder = await mkdtemp(join(tmpdir(), "native-editor-"));
+		const folder = await mkdtemp(join(server.home, "native-editor-"));
 		try {
+			// Give both watched template roots a real directory in the isolated test home.
+			await mkdir(join(server.home, ".config", "pi", "prompts"), { recursive: true });
 			await mkdir(join(folder, ".pi", "prompts"), { recursive: true });
 			await writeFile(join(folder, ".pi", "prompts", "revise-example.md"), "Review $ARGUMENTS");
 			const { project, session } = await server.host.root(async (root) => {
@@ -104,7 +105,19 @@ it(
 			await browser.call("Input.insertText", { text: "/" });
 			assert.equal(await browser.evaluate(`${field}.textContent`), "/");
 			const choice = `document.querySelector('[data-suggestion="revise-example"]')`;
-			await browser.wait(choice);
+			const start = Date.now();
+			while (!(await browser.evaluate(`!!${choice}`))) {
+				if (Date.now() - start > 10000) {
+					assert.fail(
+						JSON.stringify(
+							await browser.evaluate(
+								`({text:${field}.textContent,focused:document.activeElement===${field},selection:window.getSelection().focusOffset,menu:document.querySelector('[data-suggestions]')?.innerText})`,
+							),
+						),
+					);
+				}
+				await new Promise((resolve) => setTimeout(resolve, 100));
+			}
 			await browser.call("Input.insertText", { text: "revise-ex" });
 			await browser.wait(`${field}?.textContent === '/revise-ex' && ${choice}`);
 			await browser.enter();
