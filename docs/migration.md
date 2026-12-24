@@ -25,7 +25,7 @@ pi-roam plugin install ./packages/fork
 pi-roam plugin list
 ```
 
-Verify `eysen.fork` loaded and the fork icon appears in an idle test session. Repeat with `edit-message` and `session-link` in place of `fork`, checking `eysen.edit-message` and `eysen.session-link`. Test Abort and the session context menu. Restore any previously disabled switches. Keep `david.edit-message` off if you use the new editor. Keep the new directory in place while Roam uses it.
+Verify `eysen.fork` loaded and the fork icon appears in an idle test session. Repeat with `edit-message` and `session-link` in place of `fork`, checking `eysen.edit-message` and `eysen.session-link`. Test Abort and the session context menu. Restore any previously disabled switches. Keep the new directory in place while Roam uses it.
 
 If you need to keep the **same checkout path**, make a separate rollback checkout at the recorded commit first. Remove the affected old sources while their paths still exist. Fast-forward the original checkout, run `npm ci --ignore-scripts`, then install the new `./packages/…` folders. Expect a short interruption to all removed plugins. Never move a folder still registered in Roam.
 

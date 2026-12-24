@@ -16,8 +16,6 @@ Press **Escape** to cancel. If a suggestion menu is open, the first press closes
 
 ## Install
 
-If you use `david.edit-message`, [turn it off first](#switching-from-davidedit-message) to avoid two pencil buttons.
-
 `eysen.edit-message` works on its own. Install it from npm or a local checkout, not both.
 
 ### [npm](https://www.npmjs.com/package/@nesyeklaf/pi-roam-edit-message)
@@ -37,16 +35,6 @@ pi-roam plugin install ./packages/edit-message
 ```
 
 Keep the checkout in place. Pi Roam loads the plugin directly from `packages/edit-message`.
-
-### Switching from david.edit-message
-
-The original plugin switches branches as soon as you click its pencil. Disable it before installing this version:
-
-```sh
-pi-roam plugin off david.edit-message
-```
-
-Installing `eysen.edit-message` won't restore a branch that `david.edit-message` hid.
 
 ## Updates
 
@@ -74,6 +62,7 @@ The plugin switches branches only after Pi accepts your revision. The switch doe
 
 ## Limits
 
+- Installing this plugin won't restore a previously hidden branch.
 - You can edit your own text prompts only when the main conversation is idle. The editor has no attachment controls or session commands. Changes to Pi Roam's transcript markup can hide the pencil.
 - If a prompt includes a summary of chat between people, the plugin refuses the edit. The new branch can't reproduce that context.
 - If the conversation changes before you send, the plugin rejects the edit. Review the new messages and reopen the prompt. The plugin checks again before switching branches, but a message can still arrive between the check and the switch.
@@ -97,7 +86,7 @@ The tests cover authorship, changes during an edit, draft recovery, **Abort** an
 
 ## Credits
 
-Adapted by nesyeklaf from [David Gasquez’s Edit Message](https://github.com/davidgasquez/dotfiles/tree/0374c64bf7b6ba85344e46a53b08052a5b47ae10/modules/agents/pi-roam/plugins/edit-message).
+Edit Message (`eysen.edit-message`) is a hard fork of [David Gasquez’s Edit Message](https://github.com/davidgasquez/dotfiles/tree/0374c64bf7b6ba85344e46a53b08052a5b47ae10/modules/agents/pi-roam/plugins/edit-message) (`david.edit-message`). I maintain it independently so I can keep changing how edits and branch switching work.
 
 ## License
 

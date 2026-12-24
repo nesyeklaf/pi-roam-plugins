@@ -20,8 +20,6 @@ pi-roam plugin install npm:@nesyeklaf/pi-roam-fork
 
 Edit a prompt you sent earlier. **Abort** brings back your draft. **Send** switches everyone to a new branch. Later messages stay on the original branch, out of view.
 
-If you use `david.edit-message`, [turn it off first](https://github.com/nesyeklaf/pi-roam-plugins/tree/main/packages/edit-message#switching-from-davidedit-message) to avoid two pencil buttons.
-
 ```sh
 pi-roam plugin install npm:@nesyeklaf/pi-roam-edit-message
 ```
@@ -85,6 +83,11 @@ The integration test runs all three plugins together. The package check installs
 
 ## Credits and license
 
-nesyeklaf based Fork from here on [David Gasquez’s Duplicate Session](https://github.com/davidgasquez/dotfiles/tree/a8b052b9e5728ee83f5f143e302048e433b98649/modules/agents/pi-roam/plugins/duplicate-session) and Edit Message on [David Gasquez’s Edit Message](https://github.com/davidgasquez/dotfiles/tree/0374c64bf7b6ba85344e46a53b08052a5b47ae10/modules/agents/pi-roam/plugins/edit-message). nesyeklaf wrote Copy session link.
+I maintain two hard forks of David Gasquez’s plugins so I can develop new features independently:
+
+- **Fork from here** is based on [Duplicate Session](https://github.com/davidgasquez/dotfiles/tree/a8b052b9e5728ee83f5f143e302048e433b98649/modules/agents/pi-roam/plugins/duplicate-session).
+- **Edit Message** is based on [the original Edit Message](https://github.com/davidgasquez/dotfiles/tree/0374c64bf7b6ba85344e46a53b08052a5b47ae10/modules/agents/pi-roam/plugins/edit-message).
+
+**Copy session link** is an original plugin by nesyeklaf.
 
 [MIT license](https://github.com/nesyeklaf/pi-roam-plugins/blob/main/LICENSE).
