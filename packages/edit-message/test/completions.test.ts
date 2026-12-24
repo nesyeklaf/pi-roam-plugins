@@ -77,7 +77,27 @@ it(
 			const draft = "[data-main-foot] [data-message]";
 			const editing = "[data-main-foot] [data-message-editor] [data-message]";
 			const field = `document.querySelector('${editing}')`;
-			await browser.type(draft, "Unsent draft");
+			const choice = `document.querySelector('[data-suggestion="revise-example"]')`;
+			async function expectTemplate(input: string) {
+				const start = Date.now();
+				while (!(await browser.evaluate(`!!${choice}`))) {
+					if (Date.now() - start > 10000) {
+						const details = await browser.evaluate(
+							`(() => {const a=[];for(let el=${input};el;el=el.parentElement){let s=getComputedStyle(el);a.push([el.tagName,el.className,el.getClientRects().length,s.visibility,s.contentVisibility,s.display,el.offsetHeight]);}return [document.activeElement?.tagName,a];})()`,
+						);
+						assert.fail("Missing template for " + input + ": " + JSON.stringify(details));
+					}
+					await new Promise((resolve) => setTimeout(resolve, 100));
+				}
+			}
+			// Establish that this test project supplies the same template to the ordinary composer.
+			await browser.type(draft, "/");
+			await expectTemplate(`document.querySelector('${draft}')`);
+			await browser.escape();
+			await browser.wait(`!document.querySelector('[data-suggestions]')`);
+			await browser.evaluate(`window.getSelection().selectAllChildren(document.querySelector('${draft}'))`);
+			await browser.call("Input.insertText", { text: "Unsent draft" });
+			await browser.wait(`document.querySelector('${draft}').textContent==='Unsent draft'`);
 			await browser.click("[data-edit-message]");
 			await browser.wait(`${field}?.textContent === '${question}' && document.activeElement===${field}`);
 			if (process.env.PI_ROAM_SCREENSHOTS === "1") {
@@ -106,24 +126,7 @@ it(
 			);
 			await browser.call("Input.insertText", { text: "/" });
 			assert.equal(await browser.evaluate(`${field}.textContent`), "/");
-			const choice = `document.querySelector('[data-suggestion="revise-example"]')`;
-			const start = Date.now();
-			while (!(await browser.evaluate(`!!${choice}`))) {
-				if (Date.now() - start > 15000) {
-					const ancestry = await browser.evaluate(
-						`(() => {const a=[];for(let el=${field};el;el=el.parentElement){a.push([el.tagName,el.getAttributeNames().filter(x=>x.startsWith('data-')),el.className,el.hidden,el.getAttribute('style'),getComputedStyle(el).display]);}return a;})()`,
-					);
-					console.log("Edit field ancestors", JSON.stringify(ancestry));
-					assert.fail(
-						JSON.stringify(
-							await browser.evaluate(
-								`({text:${field}.textContent,focused:document.activeElement===${field},active:document.activeElement?.tagName,visible:${field}.getClientRects().length,selection:window.getSelection().focusOffset,menu:document.querySelector('[data-suggestions]')?.innerText})`,
-							),
-						),
-					);
-				}
-				await new Promise((resolve) => setTimeout(resolve, 100));
-			}
+			await expectTemplate(field);
 			await browser.call("Input.insertText", { text: "revise-ex" });
 			await browser.wait(`${field}?.textContent === '/revise-ex' && ${choice}`);
 			await browser.enter();

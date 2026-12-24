@@ -111,7 +111,9 @@ export function Editor({
 		</div>
 	);
 	return (
-		<fieldset
+		// biome-ignore lint/a11y/useSemanticElements: native suggestion portals require a plain layout container.
+		<div
+			role="group"
 			data-message-editor=""
 			inert={pending}
 			aria-label={t("title")}
@@ -125,6 +127,6 @@ export function Editor({
 			}}
 		>
 			<Composer ref={field} draft={draft} where={where} slots={slots} check={check} header={header} send={send} />
-		</fieldset>
+		</div>
 	);
 }
