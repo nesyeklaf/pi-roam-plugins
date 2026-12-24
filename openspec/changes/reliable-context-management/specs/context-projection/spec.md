@@ -33,7 +33,7 @@ Pi Context MUST use the working budget to trigger reduction and a separate final
 - **THEN** Pi Context tries a bounded alternative or stops with a visible remedy rather than relying on the estimate alone
 
 ### Requirement: Reduction follows completed work steps
-From 90% of the working budget, Pi Context MUST replace completed work steps that have a saved chapter with that chapter. A step counts as completed only if the main model or the historian reports it and neither contradicts it. This also applies to completed parts of an unfinished task. Unfinished or uncertain steps keep their original entries until 95%. The active investigation keeps its original entries. A step reopened after its replacement MUST appear in the original again.
+From 90% of the working budget, Pi Context MUST replace completed steps, including completed parts of an unfinished task, with their saved chapter if this saves enough (see the next requirement). A step is completed only if the main model or the historian reports it and neither contradicts it. Unfinished or uncertain steps keep their original entries until 95%. The active investigation keeps its original entries. A step reopened after its replacement MUST appear in the original again.
 
 #### Scenario: Older unfinished step between finished ones
 - **GIVEN** a request above 90% with steps A and C completed and summarized and the older step B unfinished
