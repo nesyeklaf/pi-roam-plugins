@@ -279,7 +279,7 @@ it("shows the request budget and undoes the selected cut for the bound conversat
 		assert.match(text, /Counted since[^A-Z]*2026/);
 		assert.match(text, /Failures in a row1Paused until.*Paused becauseCalls were cancelled repeatedly/);
 		assert.match(text, /candidates2Chapters used in answered requests1/);
-		assert.match(text, /p\/m · Attempt 1 · 2\.1 sUsage not reported/);
+		assert.match(text, /[AP]M · m · Attempt 1 · 2\.1 sUsage not reported/);
 		assert.match(text, /Failed · Time limit reached/);
 		assert.match(text, /Reserved: 500 in · 1[.,]800 out/);
 		assert.match(text, /Actual: 400 in · 80 out/);
@@ -409,7 +409,7 @@ it("names cuts and formats numbers and times in the language of the app", { time
 					"Alte Tool-Ausgaben nach einer Pause gekürzt",
 					"Alte Tool-Ausgaben gekürzt",
 					"Ältere Arbeit durch Zusammenfassungen ersetzt",
-					"Ältere Arbeit entfernt",
+					"Ältere Arbeit durch Auszüge ersetzt",
 					"Abgeschlossenen Schritt ersetzt",
 					"Schritt gekürzt",
 				])

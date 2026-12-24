@@ -50,7 +50,7 @@ const messages = contextPlugin.messages({
 		"cut_cold-prune": "Old tool output shortened after a pause",
 		"cut_warm-prune": "Old tool output shortened",
 		"cut_swap-handoff": "Older work replaced by summaries",
-		"cut_fallback-cut": "Older work cut out",
+		"cut_fallback-cut": "Older work replaced by excerpts",
 		"cut_step-replace": "Finished step replaced",
 		"cut_step-release": "Step shortened",
 		inspect: "Inspect context",
@@ -167,7 +167,7 @@ const messages = contextPlugin.messages({
 		"cut_cold-prune": "Alte Tool-Ausgaben nach einer Pause gekürzt",
 		"cut_warm-prune": "Alte Tool-Ausgaben gekürzt",
 		"cut_swap-handoff": "Ältere Arbeit durch Zusammenfassungen ersetzt",
-		"cut_fallback-cut": "Ältere Arbeit entfernt",
+		"cut_fallback-cut": "Ältere Arbeit durch Auszüge ersetzt",
 		"cut_step-replace": "Abgeschlossenen Schritt ersetzt",
 		"cut_step-release": "Schritt gekürzt",
 		inspect: "Kontext prüfen",
@@ -507,7 +507,8 @@ function Historian({ historian }: { historian: NonNullable<Status["historian"]> 
 							<small>
 								{[
 									new Date(event.at).toLocaleTimeString(locale),
-									event.modelKey,
+									// "provider/model": the provider part is its thing's id, noise to a reader.
+									event.modelKey?.slice(event.modelKey.indexOf("/") + 1),
 									event.attempt && `${t("attempt")} ${event.attempt}`,
 									event.durationMs !== undefined &&
 										`${(event.durationMs / 1000).toLocaleString(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} s`,
