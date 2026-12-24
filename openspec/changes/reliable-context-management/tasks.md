@@ -37,7 +37,7 @@ Paths such as `src/`, `test/`, `worker.ts` and `README.md` are relative to `pack
 - [x] 5.4 Run `test/cycle.test.ts` and `test/wiring.test.ts` against the integrated version. Observe a committed chapter in an answered request after restart. Do not count omitted chapters or cancelled requests.
 - [x] 5.5 Set `historianStartRatio` to 0.5 in `src/policy.ts`. Verify the start at 190,000 and 126,000 tokens, no change to the main request before 90%, and the unchanged tool-output pruning ratios.
 - [x] 5.6 Replace the implicit light model in `selectHistorianModels` with an ordered list per provider and accept the existing single value. Verify order, skipping of unavailable and undersized models, the pause after the last entry and zero calls to unlisted models. Without a list only the main model is called.
-- [x] 5.7 Add the model order to the Pi Context settings page. First verify that the worker can read a stored per-place setting. Test saving, a restart and a model that is no longer offered.
+- [ ] 5.7 Add the model order to the Pi Context settings page. First verify that the worker can read a stored per-place setting. Test saving, a restart and a model that is no longer offered.
 - [x] 5.8 Document start, model order, pauses, the missing usage total and diagnostic interpretation in `README.md`. Verify zero extra calls and a working fallback with the historian disabled.
 - [ ] 5.9 Only with explicit approval and a fixed cost ceiling, use synthetic data on the affected provider. Record the failure phase or confirmed use. Fix only demonstrated causes and retest. Without approval the live finding remains open.
 

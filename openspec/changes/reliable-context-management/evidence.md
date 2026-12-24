@@ -74,6 +74,8 @@ Possible cause of the missing chapters in 0.1.0: it capped the output at 1,800 t
 
 `test/wiring.test.ts` compares the Inspector report with the scripted provider's own call log, including after a restart. A secret marker in a provider error and in a prompt does not appear in stored records or the report. `test/settings.test.ts` and `test/settings-page.test.tsx`: a stored order reaches the worker without a restart, only a person can change it, and an unreadable list turns the historian off. Not checked yet: the pages in a real browser.
 
+**Reopened (5.7):** a second review of `eada972` replaced the listed model while the historian worked through a backlog. Three more calls still went to the removed model.
+
 ## 5.5 Early start
 
 `test/policy.test.ts`: preparation starts at 190,000 tokens for Claude and 126,000 for GPT. The pruning and replacement thresholds are unchanged.
