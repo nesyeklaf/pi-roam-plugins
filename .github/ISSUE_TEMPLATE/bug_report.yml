@@ -1,0 +1,41 @@
+name: Bug report
+description: Report incorrect behavior in a plugin or its installation.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This issue is public. Use synthetic data, not real sessions, URLs, paths or logs.
+        For access or data exposure problems, follow the [security policy](https://github.com/nesyeklaf/pi-roam-plugins/blob/main/SECURITY.md) instead.
+  - type: dropdown
+    id: plugin
+    attributes:
+      label: Affected plugin or area
+      multiple: true
+      options:
+        - Fork from here
+        - Edit Message
+        - Copy session link
+        - Repository or packaging
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Include the plugin version or commit, installation method, Pi Roam version, operating system and browser.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Start with a new session. Include relevant roles and any other plugins needed.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Expected and actual behavior
+      description: What did you expect, and what happened instead? Include any sanitized error message.
+    validations:
+      required: true
