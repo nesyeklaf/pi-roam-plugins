@@ -1,6 +1,6 @@
 {
 	"name": "@nesyeklaf/pi-roam-session-link",
-	"version": "0.1.0",
+	"version": "0.1.1",
 	"description": "Copy a session's local URL from its Coding sidebar menu without opening or sharing it.",
 	"license": "MIT",
 	"type": "module",
