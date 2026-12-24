@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { it } from "node:test";
@@ -108,31 +108,6 @@ it(
 			await browser.evaluate("window.deny=true");
 			const more = `:has(> ${row(b)}) [data-coding-more]`;
 			await browser.click(more);
-			if (process.env.PI_ROAM_SCREENSHOTS === "1") {
-				await browser.settled("[data-coding-menu]");
-				const box = await browser.box(`[data-coding-menu] ${item}`);
-				await browser.call("Input.dispatchMouseEvent", {
-					type: "mouseMoved",
-					x: box.x + box.width / 2,
-					y: box.y + box.height / 2,
-				});
-				await browser.settled(`[data-coding-menu] ${item}`);
-				const top = (await browser.box(row(a))).y - 16;
-				const popup = await browser.box("[data-coding-menu]");
-				const clip = {
-					x: 0,
-					y: top,
-					width: popup.x + popup.width + 14,
-					height: popup.y + popup.height - top + 24,
-					scale: 2,
-				};
-				const { data } = (await browser.call("Page.captureScreenshot", { format: "png", clip })) as {
-					data: string;
-				};
-				const assets = join(import.meta.dirname, "../assets");
-				await mkdir(assets, { recursive: true });
-				await writeFile(join(assets, "screenshot.png"), Buffer.from(data, "base64"));
-			}
 			await browser.click(`[data-coding-menu] ${item}`);
 			const manual = "[data-session-link-manual] input";
 			await browser.wait(`document.querySelector('${manual}')?.value===window.writes[0]`);

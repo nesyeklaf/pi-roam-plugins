@@ -13,6 +13,7 @@
     "check": "biome ci scripts tests templates && npm run check --workspaces && tsc -p tests && node scripts/check.mjs",
     "test": "npm test --workspaces",
     "test:integration": "node --import @earendil-works/pi-roam/v1/testing/register --test --test-timeout=90000 \"tests/integration/*.test.ts\"",
+    "demos": "node --import @earendil-works/pi-roam/v1/testing/register scripts/demos.mjs",
     "verify:packages": "node scripts/verify-packages.mjs",
     "changeset": "changeset",
     "version-packages": "changeset version && node scripts/sync-versions.mjs && npm install --package-lock-only --ignore-scripts --no-audit --no-fund",
