@@ -13,14 +13,14 @@ Paths such as `src/`, `test/`, `worker.ts` and `README.md` are relative to `pack
 
 - [x] 2.1 Provide notebook, reset and compatibility fixtures. `test/durability.test.ts` covers native compaction, empty notes, repeated reads, reset with and without text, v2 cuts and undo.
 - [x] 2.2 Verify `src/log.ts` and `src/engine.ts` in Durable. Reading, writing and inspecting after compaction must agree on one current note. Reset must not resurrect previous contents.
-- [ ] 2.3 Preserve a clean 0.1.0 reference and run the actual upgrade to the working version and back. Verify undo, original output and new writes after restart. Document evidence and rollback in `README.md`.
+- [x] 2.3 Preserve a clean 0.1.0 reference and run the actual upgrade to the working version and back. Verify undo, original output and new writes after restart. Document evidence and rollback in `README.md`.
 
 ## 3. P0: Decide before compaction and verify before sending
 
-- [x] 3.1 Separate reduction pressure from the full-input send check. Test 380k and 252k working budgets, smaller windows, larger output allowances, system updates, tools, arguments and images. Repeat both count fixtures after restart and model switch. Admit the verified 345k input, reject 472,500, and use a conservative bound or stop when no trustworthy count exists.
+- [ ] 3.1 Separate reduction pressure from the full-input send check. Test 380k and 252k working budgets, smaller windows, larger output allowances, system updates, tools, arguments and images. Repeat both count fixtures after restart and model switch. Admit the verified 345k input, reject 472,500, and use a conservative bound or stop when no trustworthy count exists.
 - [x] 3.2 Reject ineffective or oversized swaps without modifying the input state. Verify in `test/safety.test.ts` that selection terminates and only the useful fallback is committed.
 - [x] 3.3 Replace the blanket threshold decline in `worker.ts` with a side-effect-free check before compaction. Include pending system text and the build-specific native output cap. On each target count summary and main calls separately: projection fits 0/1, only native fits 1/1, neither fits 0/0, failed or insufficient native summary 1/0. Test background execution separately from blocking execution, preserve manual compaction and limit real overflow recovery to one safe attempt.
-- [x] 3.4 Recheck the rendered input, model and head before committing and dispatching. Inject oversized input, binding failure and commit races. For each unresolved failure assert zero main calls, zero new cuts, an actionable reason separate from the host status and one successful corrected request. Verify cancellation still works when recording the reason fails.
+- [ ] 3.4 Recheck the rendered input, model and head before committing and dispatching. Inject oversized input, binding failure and commit races. For each unresolved failure assert zero main calls, zero new cuts, an actionable reason separate from the host status and one successful corrected request. Verify cancellation still works when recording the reason fails.
 - [x] 3.5 Document the pressure and send rules, uncertainty, output reserve and cancellation remedies in `README.md`. Check examples against the Claude and GPT fixtures and show that the reserve is applied only once.
 
 ## 4. P0: Keep handoffs faithful

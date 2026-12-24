@@ -37,6 +37,12 @@ At the commit that adds this section: `npm run check` clean, `npm test` 122 of 1
 
 `test/durability.test.ts`: reading, writing and inspecting agree on one note after repeated native compaction, a restart and a reset.
 
+## 2.3 Version change
+
+`scripts/version-change.mjs` with commit `f6e6643` passes on both builds: 0.1.0, then this version, then 0.1.0 in one session. All old entries stay unchanged, undone cuts stay undone, and all 124 requests are valid. The 0.1.0 source is the local tag `pi-context-0.1.0-installed`.
+
+Known limit: after a native compaction, 0.1.0 shows an empty notebook until this version has handled one more request. The README names this. Not tested: the 0.1.0 side pane and a real session store. Groups 7 to 9 add records, so 10.2 repeats this test.
+
 ## 3.1 and 3.3 to 3.5 Send check
 
 `test/budget.test.ts` and `test/compaction.test.ts`, with a provider that counts requests.
@@ -49,6 +55,8 @@ At the commit that adds this section: `npm run check` clean, `npm test` 122 of 1
 | Summary fails or is not enough | 1 | 0 |
 
 A real overflow gets at most one safe recovery. A stop shows its reason in the conversation and in the side pane; the model does not see it.
+
+**Reopened (3.1, 3.4):** an independent review of `f6e6643` showed that the check can admit 280,043 counted tokens against a limit of 252,000, and that a session with 50 screenshots stops on every turn after a switch to GPT.
 
 Limits: neither the host nor pi-ai offers an offline token count. Without a provider count the check assumes one token per two UTF-8 bytes, which very dense text can exceed. A hook cannot see the native summary cap, so both builds use the model's maximum output; npm caps lower, so a summary that would fit can be declined there. A restart during a failing summary loses its notice.
 

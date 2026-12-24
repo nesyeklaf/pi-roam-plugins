@@ -67,6 +67,23 @@ Optional file `~/.pi/agent/pi-context.json`, read when the session's worker star
 
 Set `"enabled": false` to prevent all additional calls. If the file cannot be read or a list is invalid, the historian stays off and the side pane says so.
 
+## Return to an earlier version
+
+0.1.0 can reopen a session that this version worked in. Load the 0.1.0 source in Plugins under the same plugin and reload. Entries stay as they are. Cuts, undone cuts, chapters, handoffs, notes and original output remain usable; 0.1.0 ignores stop and historian records.
+
+Before you switch:
+
+1. **After a compaction, send one message first.** This version copies the notebook past a compaction when it handles the next request. Without that, 0.1.0 shows an empty notebook. Do not write to it: switch back, send a message and switch again.
+2. **Check `pi-context.json`.** 0.1.0 drops a model *list* in `modelByProvider` and then picks models itself. Write a single model name, or set `"enabled": false`. If 0.1.0 cannot read the file, it uses its defaults, with the historian on.
+
+0.1.0 again has no size check before sending, forgets the historian's failure pause on restart and loses the notebook at its next compaction.
+
+To repeat the version change in a test harness with a scripted provider, give the script a copy of the 0.1.0 source. It runs the committed `HEAD` (or `--ref`); `--host` selects an installed Pi Roam build.
+
+```sh
+node scripts/version-change.mjs <0.1.0-source> [--host <build directory>] [--ref <git ref>]
+```
+
 ## Install and develop
 
 Install this directory as a local plugin source in Pi Roam. No runtime npm dependencies beyond Roam's own APIs. Tested on Pi Roam 1.11.0 (npm and build `main-35a7bfff`) with Node 26.15.1. For development, install the matching Roam release and dev dependencies (`npm install --ignore-scripts` where available), then `npm run check`, `npm test` and `npm run test:page`. The harness uses a faux provider; it does not require credentials. Apply source changes through Plugins. The original CLI extension and existing sessions are not imported.
