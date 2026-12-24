@@ -1,0 +1,8 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "roamkit.session-link",
+	"version": "0.1.2",
+	"title": "Copy session link",
+	"description": "Copy a session's local URL from its Coding sidebar menu without opening or sharing it.",
+	"requires": ["pi.coding", "pi.sessions"]
+}

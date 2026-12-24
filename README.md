@@ -1,56 +1,81 @@
 # Pi Roam Plugins
 
-Independent plugins for [Pi Roam](https://docs.earendil.com/pi/latest/roam). Each plugin lives in its own folder and can be installed separately. These are not Pi CLI extensions.
+Three independent plugins for [Pi Roam](https://docs.earendil.com/pi/latest/roam). Install only the ones you want. These are not Pi CLI extensions.
 
-## [Fork from here](fork/)
+Already using the old folder layout? Follow the [migration guide](https://github.com/nesyeklaf/pi-roam-plugins/blob/main/docs/migration.md) before updating.
 
-Explore another direction without losing the original conversation. Click the split icon on **your prompt** or **Pi’s reply** to open a private session ending at that message.
+## [Fork from here](https://github.com/nesyeklaf/pi-roam-plugins/tree/main/packages/fork)
 
-```text
-You: Compare SQLite and Postgres.
-Pi:  Here are the trade-offs.       ← Fork from here
-├── Original: Let's use Postgres.
-└── Fork:     What if we need offline support?
-```
+[@nesyeklaf/pi-roam-fork](https://www.npmjs.com/package/@nesyeklaf/pi-roam-fork)
 
-The selected message is included. Later turns stay in the original. Forking does not send a prompt or run tools. **The two sessions share a working folder**, so file changes are visible to both.
+Try a different follow-up in a **private session**. The original conversation stays intact. Both sessions share the same files.
 
-## [Edit Message](edit-message/)
+[![Fork from here beside a message in the main conversation](https://raw.githubusercontent.com/nesyeklaf/pi-roam-plugins/main/packages/fork/assets/screenshot.png)](https://github.com/nesyeklaf/pi-roam-plugins/tree/main/packages/fork)
 
-Click the pencil to edit a prompt in Pi Roam's native composer with @ mentions and / templates. **Abort** or **Escape** discards the edit without hiding later messages or replacing your draft. Only **Send** switches the shared session to a new branch. Use Fork from here instead if you want to keep both paths in the sidebar.
+## [Edit Message](https://github.com/nesyeklaf/pi-roam-plugins/tree/main/packages/edit-message)
 
-## [Copy session link](session-link/)
+[@nesyeklaf/pi-roam-edit-message](https://www.npmjs.com/package/@nesyeklaf/pi-roam-edit-message)
 
-Right-click a session in the Coding sidebar and choose **Copy session link**. Paste its local URL into another session without switching chats or changing access.
+Revise your own prompt in the native composer. Abort keeps your draft and history. Send changes the active branch **for everyone** in the session.
+
+[![A prompt open for editing in the native composer with Abort and Send controls](https://raw.githubusercontent.com/nesyeklaf/pi-roam-plugins/main/packages/edit-message/assets/screenshot.png)](https://github.com/nesyeklaf/pi-roam-plugins/tree/main/packages/edit-message)
+
+## [Copy session link](https://github.com/nesyeklaf/pi-roam-plugins/tree/main/packages/session-link)
+
+[@nesyeklaf/pi-roam-session-link](https://www.npmjs.com/package/@nesyeklaf/pi-roam-session-link)
+
+Copy a link from the Coding sidebar **without opening the session**. The link does not grant access.
+
+<a href="https://github.com/nesyeklaf/pi-roam-plugins/tree/main/packages/session-link"><img width="320" alt="Copy session link in a session’s Coding sidebar menu" src="https://raw.githubusercontent.com/nesyeklaf/pi-roam-plugins/main/packages/session-link/assets/screenshot.png"></a>
 
 ## Install
 
-With Pi Roam running, clone the repository. Install only the folders you want. If you already use `david.edit-message`, [disable it first](edit-message/README.md#switching-from-davidedit-message) to avoid two different pencil actions.
+Tested with Pi Roam 1.11.0. All three packages target `^1.11.0`. Run the commands as a Pi owner with Pi Roam running. Choose one source per plugin. If you use `david.edit-message`, [disable it first](https://github.com/nesyeklaf/pi-roam-plugins/tree/main/packages/edit-message#switching-from-davidedit-message) to avoid two pencil actions.
+
+### npm (recommended)
+
+Run one command per plugin. No checkout is required.
+
+```sh
+pi-roam plugin install npm:@nesyeklaf/pi-roam-fork
+pi-roam plugin install npm:@nesyeklaf/pi-roam-edit-message
+pi-roam plugin install npm:@nesyeklaf/pi-roam-session-link
+```
+
+### Local checkout
 
 ```sh
 git clone https://github.com/nesyeklaf/pi-roam-plugins.git
 cd pi-roam-plugins
-pi-roam plugin install ./fork
-pi-roam plugin install ./edit-message
-pi-roam plugin install ./session-link
 ```
 
-Alternatively, add the individual plugin folders in Pi Roam’s **Plugins** settings. No npm install is needed to use it. See [Fork from here](fork/README.md), [Edit Message](edit-message/README.md) and [Copy session link](session-link/README.md) for permissions and compatibility.
+From the repository root, run only the lines you need. Keep the checkout in place: Pi Roam loads these folders directly.
 
-To update a local checkout, run `git pull --ff-only` and then `pi-roam apply`.
+```sh
+pi-roam plugin install ./packages/fork
+pi-roam plugin install ./packages/edit-message
+pi-roam plugin install ./packages/session-link
+```
+
+## Updates
+
+- **Local:** From the checkout root, run `git pull --ff-only`, then `pi-roam apply`. If dependencies changed, run `npm ci --ignore-scripts` before applying. Review other pending plugin changes first: Apply is not limited to this repository.
+- **npm:** Update the individual source in **Plugins**. Packages have independent versions. See the [changelog](https://github.com/nesyeklaf/pi-roam-plugins/blob/main/CHANGELOG.md) for each package’s history.
 
 ## Development
 
-Use Node.js 26.15.1 or later. Run these commands **from the repository root** so the Roam SDK stays outside plugin folders:
+Use Node.js 26.15.1 or later. Run these commands from the repository root, not an installed plugin folder. For browser tests, set `PI_ROAM_BROWSER_TESTS=1` and `CHROMIUM_BIN` to the absolute path of Chrome or Chromium.
 
 ```sh
 npm ci --ignore-scripts
 npm run check
 npm test
+npm run test:integration
+npm run verify:packages
 ```
 
-The server tests use a scripted model. To also run the end-to-end UI tests, set `PI_ROAM_BROWSER_TESTS=1` and `CHROMIUM_BIN` to the absolute path of a Chromium or Chrome executable before running `npm test`. No model credentials are needed.
+[Contributing](https://github.com/nesyeklaf/pi-roam-plugins/blob/main/CONTRIBUTING.md) · [Security](https://github.com/nesyeklaf/pi-roam-plugins/blob/main/SECURITY.md) · [Releasing](https://github.com/nesyeklaf/pi-roam-plugins/blob/main/docs/releasing.md)
 
 ## Credits and license
 
-The fork implementation adapts [David Gasquez’s Duplicate Session](https://github.com/davidgasquez/dotfiles/tree/a8b052b9e5728ee83f5f143e302048e433b98649/modules/agents/pi-roam/plugins/duplicate-session). Our editor adapts his [Edit Message](https://github.com/davidgasquez/dotfiles/tree/0374c64bf7b6ba85344e46a53b08052a5b47ae10/modules/agents/pi-roam/plugins/edit-message). [MIT license](LICENSE).
+Fork from here adapts [David Gasquez’s Duplicate Session](https://github.com/davidgasquez/dotfiles/tree/a8b052b9e5728ee83f5f143e302048e433b98649/modules/agents/pi-roam/plugins/duplicate-session). Edit Message adapts [David Gasquez’s Edit Message](https://github.com/davidgasquez/dotfiles/tree/0374c64bf7b6ba85344e46a53b08052a5b47ae10/modules/agents/pi-roam/plugins/edit-message). Copy session link is by nesyeklaf. [MIT license](https://github.com/nesyeklaf/pi-roam-plugins/blob/main/LICENSE).

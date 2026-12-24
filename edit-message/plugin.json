@@ -1,8 +1,0 @@
-{
-	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
-	"name": "roamkit.edit-message",
-	"version": "0.3.0",
-	"title": "Edit Message",
-	"description": "Edit your prompt without changing the conversation until you send.",
-	"requires": ["pi.harness", "pi.sessions", "pi.transcript"]
-}
