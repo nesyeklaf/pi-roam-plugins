@@ -7,8 +7,7 @@ export const messages = edit.messages({
 	en: {
 		title: "Edit message",
 		abort: "Abort",
-		send: "Send revision",
-		hint: "Sending continues the shared chat from this prompt. Later messages will no longer be visible.",
+		hint: "Sending hides later messages for everyone.",
 		changed: "The conversation changed. Reopen the message before sending.",
 		uncertain: "The revision may have been sent. Check the conversation before sending again.",
 		close: "Close",
@@ -16,8 +15,7 @@ export const messages = edit.messages({
 	de: {
 		title: "Nachricht bearbeiten",
 		abort: "Abbrechen",
-		send: "Änderung senden",
-		hint: "Beim Senden geht der gemeinsame Chat ab dieser Nachricht weiter. Spätere Nachrichten sind dann nicht mehr sichtbar.",
+		hint: "Senden blendet spätere Nachrichten für alle aus.",
 		changed: "Der Chat hat sich geändert. Öffne die Nachricht vor dem Senden erneut.",
 		uncertain: "Die Änderung wurde möglicherweise gesendet. Prüfe den Verlauf, bevor du sie erneut sendest.",
 		close: "Schließen",

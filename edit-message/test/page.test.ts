@@ -80,7 +80,7 @@ it(
 			const draft = "[data-main-foot] [data-message]";
 			const field = `document.querySelector('${draft}')`;
 			await browser.type(draft, "Keep this draft");
-			const editor = 'document.querySelector("[data-edit-field]")';
+			const editor = 'document.querySelector("[data-message-editor] [data-message]")';
 			const branch = `${transcript}?.dataset.transcript`;
 			async function edit(index: number, original: string) {
 				const pencil = `document.querySelectorAll('[data-edit-message]')[${index}]`;
@@ -117,7 +117,7 @@ it(
 			await intact();
 			await edit(1, "Original");
 			await browser.call("Input.insertText", { text: " revised" });
-			await browser.click("[data-edit-send]");
+			await browser.click("[data-message-editor] [data-composer-send]");
 			await browser.wait(
 				`!${editor} && ${branch} !== '${ROOT_MAIN}' && ${transcript}?.innerText.includes('Original revised') && ${transcript}?.innerText.includes('Second answer')`,
 			);
@@ -125,7 +125,7 @@ it(
 			await browser.size(PHONE);
 			await edit(0, "Intro");
 			await browser.call("Input.insertText", { text: " revised" });
-			await browser.click("[data-edit-send]");
+			await browser.click("[data-message-editor] [data-composer-send]");
 			await browser.wait(
 				`!${editor} && ${transcript}?.innerText.includes('Intro revised') && ${transcript}?.innerText.includes('First answer')`,
 			);
@@ -208,25 +208,25 @@ it(
 			await page.open("/?app=pi.coding.app");
 			await browser.click(`[data-coding-row="${session}"]`);
 			const transcript = 'document.querySelector("[data-transcript]")';
-			const dialog = 'document.querySelector("[data-message-editor]")';
+			const editPanel = 'document.querySelector("[data-message-editor]")';
 			await browser.wait(`${transcript}?.innerText.includes('Hello')`);
 			await browser.click("[data-edit-message]");
-			await browser.wait(`${dialog}?.innerText.includes('@Reader')`);
+			await browser.wait(`${editPanel}?.querySelector('[data-chip-kind=mention]')`);
 			await send(["Another user turn"]);
 			await browser.wait(
 				`${transcript}?.innerText.includes('New reply') && document.querySelector('[data-edit-message]')`,
 			);
-			await browser.click("[data-edit-send]");
-			await browser.wait(`${dialog}?.querySelector('[role=alert]')`);
+			await browser.click("[data-message-editor] [data-composer-send]");
+			await browser.wait(`${editPanel}?.querySelector('[data-notice=negative]')`);
 			assert.equal(await browser.evaluate(`${transcript}.dataset.transcript`), ROOT_MAIN);
 			await browser.click("[data-edit-abort]");
 			await browser.click("[data-edit-message]");
-			await browser.wait(`${dialog}?.innerText.includes('@Reader')`);
-			assert.equal(await browser.evaluate(`!!${dialog}?.querySelector('[role=alert]')`), false);
+			await browser.wait(`${editPanel}?.querySelector('[data-chip-kind=mention]')`);
+			assert.equal(await browser.evaluate(`!!${editPanel}?.querySelector('[data-notice=negative]')`), false);
 			await browser.call("Input.insertText", { text: " again" });
-			await browser.click("[data-edit-send]");
+			await browser.click("[data-message-editor] [data-composer-send]");
 			await browser.wait(
-				`!${dialog} && ${transcript}?.dataset.transcript !== '${ROOT_MAIN}' && ${transcript}?.innerText.includes('again') && ${transcript}?.innerText.includes('Hello')`,
+				`!${editPanel} && ${transcript}?.dataset.transcript !== '${ROOT_MAIN}' && ${transcript}?.innerText.includes('again') && ${transcript}?.innerText.includes('Hello')`,
 			);
 			const conversation = await browser.evaluate<ConversationKey>(`${transcript}.dataset.transcript`);
 			await server.host.root(

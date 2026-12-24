@@ -17,7 +17,7 @@ The selected message is included. Later turns stay in the original. Forking does
 
 ## [Edit Message](edit-message/)
 
-Click the pencil on your own prompt. **Abort** or **Escape** discards the edit without hiding later messages or replacing your draft. Only **Send revision** switches the shared session to a new branch. Use Fork from here instead if you want to keep both paths in the sidebar.
+Click the pencil to edit a prompt in Pi Roam's native composer with @ mentions and / templates. **Abort** or **Escape** discards the edit without hiding later messages or replacing your draft. Only **Send** switches the shared session to a new branch. Use Fork from here instead if you want to keep both paths in the sidebar.
 
 ## Install
 

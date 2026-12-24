@@ -1,5 +1,10 @@
 # Changelog
 
+## Edit Message 0.3.0
+
+- Replace the dialog with Pi Roam's native composer in the chat dock, with session-scoped mention and prompt template suggestions.
+- Keep the regular draft separate. Escape closes suggestions before it cancels the edit.
+
 ## Edit Message 0.2.0
 
 - Open a prompt in a separate editor. Abort and Escape discard the edit without touching the draft or conversation.
