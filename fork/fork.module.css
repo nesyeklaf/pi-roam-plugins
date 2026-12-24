@@ -1,0 +1,11 @@
+.button {
+	opacity: 0.65;
+	align-self: center;
+}
+[data-transcript-user] > .button {
+	align-self: flex-end;
+}
+.button:hover,
+.button:focus-visible {
+	opacity: 1;
+}
