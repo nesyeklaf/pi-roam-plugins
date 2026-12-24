@@ -10,7 +10,6 @@ import web, { Pane } from "../web.tsx";
 const event = (type: HistorianEvent["type"], data: Partial<HistorianEvent>): HistorianEvent => ({
 	type,
 	at: 0,
-	cycle: "c",
 	fromEntryId: "1",
 	toEntryId: "2",
 	modelKey: "p/m",
@@ -39,7 +38,6 @@ it("shows the request budget and undoes the selected cut for the bound conversat
 			used: 1,
 			budget: {
 				version: 1,
-				cycle: "c",
 				attempts: 3,
 				inputTokens: 900,
 				outputTokens: 80,
@@ -83,9 +81,9 @@ it("shows the request budget and undoes the selected cut for the bound conversat
 		page.render(<Pane session={session} conversation={conversation} />);
 		await page.screen.findByText("gpt-test");
 		const text = document.body.textContent ?? "";
-		assert.match(text, /Calls this cycle3Budget charge900 in · 80 out/);
+		assert.match(text, /Calls3Reported usage900 in · 80 out/);
 		assert.match(text, /Failed runs in a row1Paused until/);
-		assert.match(text, /this worker\)2Chapters used \(this worker\)1/);
+		assert.match(text, /candidates2Chapters used in answered requests1/);
 		assert.match(text, /p\/m · Attempt 1 · 2\.1 sUsage not reported/);
 		assert.match(text, /Failed · Time limit reached/);
 		assert.match(text, /Reserved: 500 in · 1[.,]800 out/);

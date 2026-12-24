@@ -14,7 +14,7 @@ import {
 import { Engine } from "../src/engine.ts";
 import { artifacts } from "../src/log.ts";
 import { createCalibration } from "../src/policy.ts";
-import { loadLog, sentChapters } from "../src/record.ts";
+import { HISTORIAN_KIND, loadLog, sentChapters } from "../src/record.ts";
 import type { LogEntry } from "../src/types.ts";
 import type { View } from "../src/view.ts";
 
@@ -30,11 +30,13 @@ it("commits a chapter and restores the budget after a restart; a reset stops the
 			assert.ok(ref);
 			const model = { provider: ref.provider, id: ref.modelId, contextWindow: 200_000, maxTokens: 8_000 };
 			let calls = 0;
+			const card = `- card (1)\n\`\`\`pi-context-steps\n[{"title":"t","state":"open","from":"1","to":"1"}]\n\`\`\``;
+			let answer = async () => fauxAssistantMessage([fauxText(card)]);
 			const models = {
 				getModels: () => [],
 				streamSimple: () => {
 					calls++;
-					return { result: async () => fauxAssistantMessage([fauxText("- card")]) };
+					return { result: answer };
 				},
 			} as unknown as Models;
 			const engine = new Engine(() => undefined);
@@ -52,27 +54,68 @@ it("commits a chapter and restores the budget after a restart; a reset stops the
 				await state.pending;
 				await state.pending;
 			};
-			engine.schedule(state, conv, models, model as Model<Api>, input, "c1");
+			engine.schedule(state, conv, models, model as Model<Api>, input);
 			await settle();
 			assert.equal(calls, 1);
-			assert.equal(artifacts((await conv.context(ctx)).entries, head).chapters.length, 1);
+			const chapters = async () => artifacts((await conv.context(ctx)).entries, head).chapters;
+			assert.equal((await chapters()).length, 1);
+			assert.equal((await chapters())[0]?.text, "- card (1)");
+			assert.equal((await chapters())[0]?.steps?.[0]?.state, "open");
+			// The same valid answer again for the same range.
+			engine.schedule(state, conv, models, model as Model<Api>, input);
+			await settle();
+			assert.equal((await chapters()).length, 1);
+			assert.equal(state.log.events.at(-1)?.type, "discarded");
 			const saved = await loadLog(conv, ctx);
-			assert.equal(saved?.budget?.attempts, 1);
+			assert.equal(saved?.budget?.attempts, 2);
 			assert.equal(saved.log.candidates, 1);
-			assert.equal(saved.log.events.at(-1)?.type, "committed");
+			assert.equal(saved.log.events.at(-1)?.type, "discarded");
 
 			await conv.reset(undefined, ctx);
 			const restarted = new Engine(() => undefined);
 			const fresh = restarted.state(conv.id);
 			await restarted.restore(fresh, conv, ctx);
-			assert.equal(fresh.historian.budget.attempts, 1);
+			assert.equal(fresh.historian.budget.attempts, 2);
 			// Scheduled for the branch before the reset.
 			fresh.head = head;
 			fresh.model = model;
-			restarted.schedule(fresh, conv, models, model as Model<Api>, input, "c1");
+			restarted.schedule(fresh, conv, models, model as Model<Api>, input);
 			await fresh.historian.inFlight;
 			await fresh.pending;
-			assert.equal(calls, 1);
+			assert.equal(calls, 2);
+
+			// A reset while the call runs: the late card is not saved.
+			const late = Promise.withResolvers<ReturnType<typeof fauxAssistantMessage>>();
+			const called = Promise.withResolvers<void>();
+			answer = () => {
+				called.resolve();
+				return late.promise;
+			};
+			fresh.head = (await conv.context(ctx)).head?.id;
+			restarted.schedule(fresh, conv, models, model as Model<Api>, input);
+			await called.promise;
+			await conv.reset(undefined, ctx);
+			late.resolve(fauxAssistantMessage([fauxText("- late")]));
+			await fresh.historian.inFlight;
+			await fresh.pending;
+			const after = await conv.context(ctx);
+			assert.equal(artifacts(after.entries, after.head?.id).chapters.length, 0);
+
+			// A newest record this version cannot read stops paid calls, also after another restart.
+			const data = { version: 99 };
+			await conv.commit((tx) => tx.appendEntry(conv.id, { kind: HISTORIAN_KIND, data }), ctx);
+			for (let restart = 0; restart < 2; restart++) {
+				const untrusted = new Engine(() => undefined);
+				const blocked = untrusted.state(conv.id);
+				await untrusted.restore(blocked, conv, ctx);
+				blocked.head = (await conv.context(ctx)).head?.id;
+				blocked.model = model;
+				untrusted.schedule(blocked, conv, models, model as Model<Api>, input);
+				await blocked.historian.inFlight;
+				assert.equal(calls, 3);
+				untrusted.save(blocked, conv);
+				await blocked.pending;
+			}
 		} finally {
 			await h.close(ctx);
 		}

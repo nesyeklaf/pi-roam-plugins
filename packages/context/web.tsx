@@ -18,6 +18,7 @@ import { ContextTools, SWITCHES } from "./contract.ts";
 import { Inspector, type Status } from "./own.ts";
 import css from "./pane.module.css";
 import { contextPlugin } from "./plugin.ts";
+import { UNTRUSTED_RETRY_AT } from "./src/diagnostics.ts";
 
 const messages = contextPlugin.messages({
 	en: {
@@ -45,13 +46,14 @@ const messages = contextPlugin.messages({
 		loading: "Loading…",
 		editor: "Editor access required.",
 		historian: "Historian",
-		attempts: "Calls this cycle",
-		charged: "Budget charge",
-		chargedNote: "Actual usage; the reservation where none was reported.",
+		attempts: "Calls",
+		charged: "Reported usage",
+		chargedNote: "Totals for this conversation. Calls without reported usage add no tokens.",
 		failures: "Failed runs in a row",
 		retryAt: "Paused until",
-		candidates: "Chapter candidates (this worker)",
-		used: "Chapters used (this worker)",
+		untrusted: "Paused: the saved state is unreadable",
+		candidates: "Chapter candidates",
+		used: "Chapters used in answered requests",
 		events: "Recent historian events",
 		attempt: "Attempt",
 		reserved: "Reserved",
@@ -61,7 +63,6 @@ const messages = contextPlugin.messages({
 		input: "in",
 		output: "out",
 		event_skipped: "Model skipped",
-		"event_budget-exhausted": "Budget exhausted",
 		event_start: "Call started",
 		event_response: "Response received",
 		event_failed: "Failed",
@@ -103,13 +104,14 @@ const messages = contextPlugin.messages({
 		loading: "Lädt…",
 		editor: "Editor-Rechte erforderlich.",
 		historian: "Historian",
-		attempts: "Aufrufe in diesem Zyklus",
-		charged: "Auf das Budget angerechnet",
-		chargedNote: "Tatsächlicher Verbrauch; ohne Rückmeldung die Reservierung.",
+		attempts: "Aufrufe",
+		charged: "Gemeldeter Verbrauch",
+		chargedNote: "Summen für dieses Gespräch. Aufrufe ohne gemeldeten Verbrauch zählen keine Tokens.",
 		failures: "Fehlläufe in Folge",
 		retryAt: "Pausiert bis",
-		candidates: "Kapitelkandidaten (dieser Worker)",
-		used: "Genutzte Kapitel (dieser Worker)",
+		untrusted: "Pausiert: gespeicherter Stand nicht lesbar",
+		candidates: "Mögliche Kapitel",
+		used: "In beantworteten Anfragen genutzte Kapitel",
 		events: "Letzte Historian-Ereignisse",
 		attempt: "Versuch",
 		reserved: "Reserviert",
@@ -119,7 +121,6 @@ const messages = contextPlugin.messages({
 		input: "Eingabe",
 		output: "Ausgabe",
 		event_skipped: "Modell übersprungen",
-		"event_budget-exhausted": "Budget ausgeschöpft",
 		event_start: "Aufruf gestartet",
 		event_response: "Antwort erhalten",
 		event_failed: "Fehlgeschlagen",
@@ -164,7 +165,7 @@ function Historian({ historian }: { historian: NonNullable<Status["historian"]> 
 	const usage = ({ type, inputTokens, outputTokens }: (typeof events)[number]) => {
 		const count = tokens(inputTokens, outputTokens);
 		if (type === "start") return count && `${t("reserved")}: ${count}`;
-		if (type === "skipped" || type === "budget-exhausted") return count && `${t("estimated")}: ${count}`;
+		if (type === "skipped") return count && `${t("estimated")}: ${count}`;
 		if (count) return `${t("actual")}: ${count}`;
 		// Storage failures carry no duration: they are not a provider call.
 		return type === "response" || type === "failed" ? t("unreported") : "";
@@ -173,9 +174,11 @@ function Historian({ historian }: { historian: NonNullable<Status["historian"]> 
 		[t("attempts"), n(budget.attempts)],
 		[t("charged"), tokens(budget.inputTokens, budget.outputTokens)],
 		[t("failures"), n(budget.failures)],
-		...(budget.retryAt > Date.now()
-			? [[t("retryAt"), new Date(budget.retryAt).toLocaleTimeString()] as [string, string]]
-			: []),
+		...(budget.retryAt === UNTRUSTED_RETRY_AT
+			? [[t("untrusted"), ""] as [string, string]]
+			: budget.retryAt > Date.now()
+				? [[t("retryAt"), new Date(budget.retryAt).toLocaleTimeString()] as [string, string]]
+				: []),
 		[t("candidates"), n(candidates)],
 		[t("used"), n(used)],
 	];

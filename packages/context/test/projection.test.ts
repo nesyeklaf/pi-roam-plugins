@@ -38,10 +38,7 @@ it("resolves family ceilings on an opaque Radius provider; does not leave that p
 	const sessionModel = model as Model<Api>;
 	const other = { ...model, id: "gpt-6-luna", provider: "other" } as Model<Api>;
 	const light = { ...model, id: "gpt-5.4-mini" } as Model<Api>;
-	assert.deepEqual(selectHistorianModels({ sessionModel, availableModels: [other, light], config }), [
-		light,
-		sessionModel,
-	]);
+	assert.deepEqual(selectHistorianModels({ sessionModel, availableModels: [other, light], config }), [sessionModel]);
 });
 it("cold prune, retained errors and tail, undo cooldown, identity of unchanged messages", () => {
 	const messages = [

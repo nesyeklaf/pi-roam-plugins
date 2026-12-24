@@ -182,9 +182,7 @@ export class Engine {
 				chapters: sentChapters(view, output),
 			};
 			state.conv = conv;
-			// Each handoff starts a new budget cycle.
-			const cycle = view.cuts.findLast((cut) => cut.kind === "handoff")?.id ?? String(head ?? 0);
-			if (chunk && restored && !this.closed) this.schedule(state, conv, models, model, chunk, cycle);
+			if (chunk && restored && !this.closed) this.schedule(state, conv, models, model, chunk);
 			return { messages: output };
 		});
 	}
@@ -208,7 +206,7 @@ export class Engine {
 		state.lastModelKey = req.key;
 		state.lastRequestAt = api.now();
 	}
-	schedule(state: State, conv: Conversation, models: Models, model: Model<Api>, chunk: ChunkInput, cycle: string) {
+	schedule(state: State, conv: Conversation, models: Models, model: Model<Api>, chunk: ChunkInput) {
 		// Do not retain the hook API past the request. Recheck the live conversation before calling and saving.
 		const { head, epoch } = state;
 		const ctx = BACKGROUND_CONTEXT;
@@ -236,7 +234,6 @@ export class Engine {
 			let chapters = input.chapters;
 			state.historian.startIfIdle({
 				...input,
-				cycle,
 				sessionModel: model,
 				availableModels: models.getModels(model.provider),
 				streamSimple: (...args) => models.streamSimple(...args),

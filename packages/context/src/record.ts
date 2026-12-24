@@ -1,6 +1,6 @@
 /**
- * The historian's durable state per conversation: budget, bounded events and counters. Entry IDs, model keys and enums
- * only. The newest record wins and is read across head markers, so a reset or compaction keeps the pause and the budget.
+ * The historian's durable state per conversation: usage, pause, bounded events and counters. Entry IDs, model keys and enums
+ * only. The newest record wins and is read across head markers, so a reset or compaction keeps the pause and the usage.
  */
 import type { Context, JsonValue } from "@earendil-works/pi-roam/v1";
 import type { Conversation, Cursor, Message, Tx } from "@earendil-works/pi-roam/v1/worker";
@@ -68,8 +68,11 @@ export async function loadLog(conv: Conversation, ctx: Context) {
 		// Newest first.
 		const page = await conv.entries({}, 128, cursor, ctx);
 		const row = page.items.find((row) => row.kind === HISTORIAN_KIND);
-		const data = row?.data as unknown as (HistorianLog & { version: number; budget: unknown }) | undefined;
-		if (data?.version === VERSION) {
+		if (row) {
+			const data = row.data as unknown as (HistorianLog & { version: number; budget: unknown }) | undefined;
+			// An unreadable newest record must not fall back to an older one or to none: that could lift a pause.
+			if (data?.version !== VERSION || !Array.isArray(data.events) || !Array.isArray(data.usedIds))
+				return { log: emptyLog(), budget: undefined };
 			const { events, candidates, candidate, used, usedIds } = data;
 			const log: HistorianLog = { events, candidates, candidate, used, usedIds };
 			return { log, budget: parseBudget(data.budget) };

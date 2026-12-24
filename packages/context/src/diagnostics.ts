@@ -1,4 +1,4 @@
-/** Historian limits, the durable budget and sanitized diagnostics. Nothing here holds prompts, answers or raw errors. */
+/** Historian limits, the durable usage and pause state, and sanitized diagnostics. No prompts, answers or raw errors. */
 import type { ContextConfig } from "./types.ts";
 
 export type HistorianErrorClass =
@@ -36,14 +36,11 @@ export interface HistorianLimits {
 	readonly timeoutMs: number;
 	/** Calls for one chunk, fallback models included. */
 	readonly maxAttemptsPerRun: number;
-	readonly maxAttemptsPerCycle: number;
 	/** Estimated prompt tokens of one call. */
 	readonly maxRequestInputTokens: number;
-	readonly maxCycleInputTokens: number;
-	readonly maxCycleOutputTokens: number;
 }
 
-/** A Claude cycle archives about five chunks. These leave room for that plus a few failures. */
+/** There is no hourly or token total: each source range yields at most one chapter, and failures pause the historian. */
 export function resolveHistorianLimits(
 	{ historian }: Pick<ContextConfig, "historian">,
 	overrides: Partial<HistorianLimits> = {},
@@ -51,10 +48,7 @@ export function resolveHistorianLimits(
 	return {
 		timeoutMs: 120_000,
 		maxAttemptsPerRun: 3,
-		maxAttemptsPerCycle: 12,
 		maxRequestInputTokens: Math.ceil(historian.chunkTokens * 1.5) + 2_000,
-		maxCycleInputTokens: historian.chunkTokens * 10,
-		maxCycleOutputTokens: historian.maxOutputTokens * 16,
 		...overrides,
 	};
 }
@@ -62,10 +56,9 @@ export function resolveHistorianLimits(
 /** Plain JSON. Persist it per conversation and hand it to `restore` after a restart. */
 export interface HistorianBudget {
 	readonly version: 1;
-	/** The counters below start over when a run names another cycle. Backoff stays. */
-	readonly cycle: string;
+	/** Calls made in this conversation. Counted before the call, so a lost one is included. */
 	readonly attempts: number;
-	/** Reserved before a call, then replaced by the reported usage. A lost call keeps its reservation. */
+	/** Totals the providers reported. */
 	readonly inputTokens: number;
 	readonly outputTokens: number;
 	/** Failed runs in a row, and the end of the pause they caused. */
@@ -73,9 +66,11 @@ export interface HistorianBudget {
 	readonly retryAt: number;
 }
 
-export const emptyBudget = (cycle = ""): HistorianBudget => ({
+/** `retryAt` of a state that could not be read: the latest valid `Date`, so no paid call follows. */
+export const UNTRUSTED_RETRY_AT = 8.64e15;
+
+export const emptyBudget = (): HistorianBudget => ({
 	version: 1,
-	cycle,
 	attempts: 0,
 	inputTokens: 0,
 	outputTokens: 0,
@@ -86,11 +81,11 @@ export const emptyBudget = (cycle = ""): HistorianBudget => ({
 /** Undefined for anything that is not a budget of this version. */
 export function parseBudget(value: unknown): HistorianBudget | undefined {
 	const saved = value as HistorianBudget | null | undefined;
-	if (saved?.version !== 1 || typeof saved.cycle !== "string") return undefined;
-	const { cycle, attempts, inputTokens, outputTokens, failures, retryAt } = saved;
+	if (saved?.version !== 1) return undefined;
+	const { attempts, inputTokens, outputTokens, failures, retryAt } = saved;
 	const counts = [attempts, inputTokens, outputTokens, failures, retryAt];
 	if (!counts.every((count) => Number.isFinite(count) && count >= 0)) return undefined;
-	return { version: 1, cycle, attempts, inputTokens, outputTokens, failures, retryAt };
+	return { version: 1, attempts, inputTokens, outputTokens, failures, retryAt };
 }
 
 /** How many events `BackgroundHistorian.events` keeps. */
@@ -99,8 +94,7 @@ export const HISTORIAN_EVENT_LIMIT = 50;
 export type HistorianEventType =
 	/** A model was not called: the request does not fit it (`errorClass` "overflow"). */
 	| "skipped"
-	| "budget-exhausted"
-	/** A call starts. The token numbers are the reservation. */
+	/** A call starts. The token numbers are the estimate and the output limit. */
 	| "start"
 	/** A usable card arrived. */
 	| "response"
@@ -114,7 +108,6 @@ export type HistorianEventType =
 export interface HistorianEvent {
 	readonly type: HistorianEventType;
 	readonly at: number;
-	readonly cycle: string;
 	readonly fromEntryId: string;
 	readonly toEntryId: string;
 	readonly modelKey?: string;

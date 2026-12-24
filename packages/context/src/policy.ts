@@ -23,7 +23,7 @@ export const DEFAULT_CONFIG: ContextConfig = {
 	warmBreakEvenMultiplier: 1.25,
 	warmHardPressureRatio: 0.85,
 	warmHardPressureMinSavings: 30_000,
-	historianStartRatio: 0.8,
+	historianStartRatio: 0.5,
 	historianSwapRatio: 0.9,
 	fallbackCutRatio: 0.95,
 	pinnedUserTokens: 16_000,
@@ -42,7 +42,10 @@ export const DEFAULT_CONFIG: ContextConfig = {
 export const DEFAULT_CACHE_TTL_MS = 300_000;
 
 export type ContextConfigInput = Partial<Omit<ContextConfig, "historian">> & {
-	readonly historian?: Partial<Omit<HistorianConfig, "allowCrossProviderFallback">>;
+	readonly historian?: Partial<Omit<HistorianConfig, "allowCrossProviderFallback" | "modelByProvider">> & {
+		/** One model id is a list of one. */
+		readonly modelByProvider?: Readonly<Record<string, string | readonly string[]>>;
+	};
 };
 
 type Dict = Record<string, unknown>;
@@ -54,9 +57,13 @@ function merge(base: Dict, input: Dict): Dict {
 	const out: Dict = { ...base };
 	for (const [key, value] of Object.entries(input)) {
 		const current = base[key];
-		if (key.endsWith("ByProvider") && isDict(current) && isDict(value)) {
-			const valid = key === "modelByProvider" ? (v: unknown) => typeof v === "string" && v !== "" : isCount;
-			out[key] = { ...current, ...Object.fromEntries(Object.entries(value).filter(([, v]) => valid(v))) };
+		if (key === "modelByProvider" && isDict(current) && isDict(value)) {
+			const lists = Object.entries(value).map(
+				([provider, v]) => [provider, [v].flat().filter((id) => typeof id === "string" && id !== "")] as const,
+			);
+			out[key] = { ...current, ...Object.fromEntries(lists.filter(([, ids]) => ids.length)) };
+		} else if (key.endsWith("ByProvider") && isDict(current) && isDict(value)) {
+			out[key] = { ...current, ...Object.fromEntries(Object.entries(value).filter(([, v]) => isCount(v))) };
 		} else if (isDict(current)) {
 			if (isDict(value)) out[key] = merge(current, value);
 		} else if (typeof current === "number" || key === "maxContextTokens") {
@@ -172,9 +179,8 @@ export function decideAction(input: DecideInput): PolicyDecision {
 	if (over(config.fallbackCutRatio))
 		return { action: "fallback-cut", reason: `historian is not ready at the fallback limit: ${usage}` };
 
-	// Tokens the hard-pressure prune will remove anyway are not chat growth and do not justify a historian call.
-	const afterPrune = savings >= config.warmHardPressureMinSavings ? remaining : visible;
-	if (config.historian.enabled && !historianReady && afterPrune >= config.historianStartRatio * maxContext)
+	// No prune happens on this path, so prunable tokens are still part of the request.
+	if (config.historian.enabled && !historianReady && over(config.historianStartRatio))
 		return { action: "prepare-historian", reason: `chat growth reached the historian start: ${usage}` };
 
 	return { action: "none", reason: `no gate reached: ${usage}` };

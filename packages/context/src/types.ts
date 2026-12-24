@@ -56,8 +56,8 @@ export interface HistorianConfig {
 	readonly enabled: boolean;
 	readonly chunkTokens: number;
 	readonly maxOutputTokens: number;
-	/** Model id by session provider. The model must belong to that provider. */
-	readonly modelByProvider: Readonly<Record<string, string>>;
+	/** Ordered model ids by session provider. No other model is called; without a list only the session's model. */
+	readonly modelByProvider: Readonly<Record<string, readonly string[]>>;
 	readonly allowCrossProviderFallback: false;
 }
 
@@ -148,6 +148,15 @@ export interface ChapterCard extends PersistedRecord {
 	readonly text: string;
 	readonly tokens: number;
 	readonly modelKey: ModelKey;
+	/** Steps of work the historian reported. Absent if it reported none that are valid. */
+	readonly steps?: readonly WorkStep[];
+}
+
+export interface WorkStep {
+	readonly title: string;
+	readonly state: "completed" | "open";
+	readonly fromEntryId: string;
+	readonly toEntryId: string;
 }
 
 /** Payload of `roamkit.context.notebook`. Holds the full content; the newest record wins. */
