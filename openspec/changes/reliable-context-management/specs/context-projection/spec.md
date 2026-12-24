@@ -33,7 +33,7 @@ Pi Context MUST use the working budget to trigger reduction and a separate final
 - **THEN** Pi Context tries a bounded alternative or stops with a visible remedy rather than relying on the estimate alone
 
 ### Requirement: Reduction follows completed work steps
-From 90% of the working budget, Pi Context MUST replace completed steps, including completed parts of an unfinished task, with their saved chapter if this saves enough (see the next requirement). A step is completed only if the main model or the historian reports it and neither contradicts it. Unfinished or uncertain steps keep their original entries until 95%. The active investigation keeps its original entries. A step reopened after its replacement MUST appear in the original again.
+From 90% of the working budget, Pi Context MUST replace completed steps, including completed parts of an unfinished task, with their saved chapter if this saves enough (see the next requirement). A step is completed only if the main model or the historian reports it and neither contradicts it. Unfinished or uncertain steps keep their original entries until 95%. The active investigation keeps its original entries.
 
 #### Scenario: Older unfinished step between finished ones
 - **GIVEN** a request above 90% with steps A and C completed and summarized and the older step B unfinished
@@ -48,15 +48,22 @@ From 90% of the working budget, Pi Context MUST replace completed steps, includi
 - **WHEN** the historian reports a step as completed and the main model or a later user correction marks it as open
 - **THEN** the step keeps its original entries below 95%
 
+#### Scenario: Emergency with uncertain steps
+- **WHEN** the request still exceeds 95% after all completed steps are replaced
+- **THEN** the oldest uncertain spans may be shortened and are labelled with their source IDs
+- **AND** the current investigation stays in the original
+
+### Requirement: Reopened steps return
+A reopened step MUST appear in the original again if the request then stays below 95%. Otherwise its chapter MUST stay, marked as reopened with the entry range to read. Reopening alone MUST NOT trigger a handoff.
+
 #### Scenario: Step reopened after its replacement
 - **GIVEN** step A is replaced by its chapter
 - **WHEN** A is marked as open and the request is below 95%
 - **THEN** the next request contains A's original entries and no longer calls A finished
 
-#### Scenario: Emergency with uncertain steps
-- **WHEN** the request still exceeds 95% after all completed steps are replaced
-- **THEN** the oldest uncertain spans may be shortened and are labelled with their source IDs
-- **AND** the current investigation stays in the original
+#### Scenario: Reopened step does not fit
+- **WHEN** the original entries of a reopened step would bring the request to 95% or more
+- **THEN** its chapter stays, marked as reopened with its entry range, and nothing else is shortened because of it
 
 ### Requirement: Few rebuilds of the cached prefix
 Below 95%, Pi Context MUST replace steps only when this saves at least 10% of the working budget. When it shortens uncertain spans at 95%, it MUST continue until the request is at or below 75% or no eligible span is left.

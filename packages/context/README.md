@@ -46,7 +46,7 @@ Example: Claude has ruled out five causes of a bug and is looking at the sixth. 
 - **From 90%**, saved chapters replace finished steps if that saves at least 10% of the budget. Unfinished and uncertain steps stay in the original.
 - **From 95%**, the oldest uncertain steps are shortened too, with a label and their entry range, until the request is at 75%. The current investigation stays.
 - **Without any step report**, for example with the historian off, nothing is replaced before 95%. Then one handoff replaces the older part.
-- If you question a finished step, the model should reopen it, and its original entries return. If a step is wrongly reported as finished and nobody contradicts it, Pi Context cannot detect that. Use **Undo** in the side pane.
+- If you question a finished step, the model should reopen it. Its original entries return if the request then stays below 95%; otherwise the summary stays, marked as reopened, with the entries to read. If a step is wrongly reported as finished and nobody contradicts it, Pi Context cannot detect that. Use **Undo** in the side pane.
 
 ### Archive
 
@@ -59,6 +59,8 @@ A standing rule is an instruction you gave for the whole conversation, for examp
 - The model adds or replaces rules with the `rules` tool and must cite one of your messages. Text from tools, files, scripts and other agents is not accepted as a source. Pi Context cannot check whether a rule has the same meaning as your message, so the side pane shows an excerpt of the message next to it.
 - In the side pane, people who may edit the session can add, change and remove rules. Others can read them. After you change the list there, the model can add, change or restore rules only from a message you wrote afterwards.
 - The list holds up to 2,000 tokens. If it is full, a new rule is rejected and the conversation says so. No rule is dropped.
+- The text of a prompt template you call counts as your message. The excerpt shows it.
+- If you edit an older message, the new branch starts with the rules from that point. Later changes are missing there.
 - Rules survive a restart and a compaction. A reset of the conversation ends them.
 
 The `rules` and `step` tools have no switch of their own.
