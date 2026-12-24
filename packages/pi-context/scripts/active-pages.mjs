@@ -44,7 +44,7 @@ try {
 		if (!existsSync(join(dir, "node_modules", name)))
 			cpSync(join(repository, "node_modules", name), join(dir, "node_modules", name), { recursive: true });
 	cpSync(join(repository, "package.json"), join(dir, "package.json"));
-	// A fixed name, whatever the source folder is called: a plugin folder named like a built-in one (`context`) is refused.
+	// A fixed name, whatever the source folder is called: a test server refuses one named like a built-in (`context`).
 	const plugin = join(dir, "packages", "pi-context");
 	cpSync(join(import.meta.dirname, ".."), plugin, {
 		recursive: true,

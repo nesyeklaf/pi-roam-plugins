@@ -8,7 +8,6 @@
 - Handoffs name what they leave out, also when the historian fails or is off.
 - `history_read` returns long outputs completely in pages of at most 15,000 characters.
 - Notes survive Pi Roam's own compaction.
-- The source folder is now `packages/pi-context`, because Pi Roam ships a plugin folder named `context`.
 
 See [Return to an earlier version](README.md#return-to-an-earlier-version) before you go back to 0.1.0.
 
