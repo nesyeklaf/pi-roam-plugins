@@ -19,18 +19,23 @@ The selected message is included. Later turns stay in the original. Forking does
 
 Click the pencil to edit a prompt in Pi Roam's native composer with @ mentions and / templates. **Abort** or **Escape** discards the edit without hiding later messages or replacing your draft. Only **Send** switches the shared session to a new branch. Use Fork from here instead if you want to keep both paths in the sidebar.
 
+## [Copy session link](session-link/)
+
+Right-click a session in the Coding sidebar and choose **Copy session link**. Paste its local URL into another session without switching chats or changing access.
+
 ## Install
 
-With Pi Roam running, clone the repository. Install either folder or both. If you already use `david.edit-message`, [disable it first](edit-message/README.md#switching-from-davidedit-message) to avoid two different pencil actions.
+With Pi Roam running, clone the repository. Install only the folders you want. If you already use `david.edit-message`, [disable it first](edit-message/README.md#switching-from-davidedit-message) to avoid two different pencil actions.
 
 ```sh
 git clone https://github.com/nesyeklaf/pi-roam-plugins.git
 cd pi-roam-plugins
 pi-roam plugin install ./fork
 pi-roam plugin install ./edit-message
+pi-roam plugin install ./session-link
 ```
 
-Alternatively, add the individual plugin folders in Pi Roam’s **Plugins** settings. No npm install is needed to use it. See [Fork from here](fork/README.md) and [Edit Message](edit-message/README.md) for permissions and compatibility.
+Alternatively, add the individual plugin folders in Pi Roam’s **Plugins** settings. No npm install is needed to use it. See [Fork from here](fork/README.md), [Edit Message](edit-message/README.md) and [Copy session link](session-link/README.md) for permissions and compatibility.
 
 To update a local checkout, run `git pull --ff-only` and then `pi-roam apply`.
 
