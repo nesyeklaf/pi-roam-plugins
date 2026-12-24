@@ -1,16 +1,24 @@
 import { execFileSync } from "node:child_process";
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/pi-roam/v1";
-import { makeWorkspace, Things } from "@earendil-works/pi-roam/v1/server";
+import { makeThing, makeWorkspace, Things } from "@earendil-works/pi-roam/v1/server";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { ids, openPage, owner, TEST_MODEL_PROVIDER, testModelProvider } from "@earendil-works/pi-roam/v1/testing";
+import { demoProviders } from "./demo-models.mjs";
 
 const viewport = { width: 1090, height: 550, phone: false };
-const slugs = ["fork", "edit-message", "session-link"];
+const slugs = ["fork", "edit-message", "session-link", "model-picker"];
 const ctx = withAbortSignal(AbortSignal.timeout(90000), BACKGROUND_CONTEXT);
+const providers = demoProviders();
+process.on("exit", providers.remove);
 const page = await openPage(
 	{
-		plugins: [...slugs.map((slug) => resolve("packages", slug)), TEST_MODEL_PROVIDER],
+		plugins: [
+			...slugs.map((slug) => resolve("packages", slug)),
+			...providers.plugins.map(({ dir }) => dir),
+			TEST_MODEL_PROVIDER,
+		],
 		as: owner,
 		leaveOut: ["ssh"],
 		idleMs: 120_000,
@@ -196,6 +204,39 @@ try {
 	await move(801, bubble.y + 18, 5);
 	await hold(15);
 	save("fork");
+
+	const kinds = [];
+	for (const { name, dir } of providers.plugins) {
+		const { FauxModelProvider } = await import(pathToFileURL(join(dir, "contract.ts")).href);
+		kinds.push([name, FauxModelProvider]);
+	}
+	await server.host.root(async (root) => {
+		const things = await root.get(Things, {});
+		const workspace = await things.pi({}, root);
+		const by = { kind: "person", person: as.person };
+		for (const [name, kind] of kinds) await makeThing(things, kind, { workspace, name, input: {}, by }, root);
+	}, ctx);
+	await browser.size({ width: 1090, height: 860, phone: false });
+	const panel = "[data-model-picker]";
+	await browser.settled("[data-main-foot] [data-providers-model-trigger]");
+	const chip = await browser.box("[data-main-foot] [data-providers-model-trigger]");
+	await start(Math.max(304, chip.x - 40), 90, 560, 760, chip.x + 200, chip.y - 60);
+	await pointAt("[data-main-foot] [data-providers-model-trigger]");
+	await click();
+	await browser.wait(`document.querySelector('${panel} [data-setup="daily"]')`);
+	await browser.settled(panel);
+	await hold(8);
+	await pointAt(`${panel} [data-setup="daily"]`);
+	await click();
+	await browser.wait(`document.querySelector('${panel} [data-kind="fast"]')?.ariaChecked === 'true'`);
+	for (let i = 0; i < 12; i++) await hold(1);
+	await pointAt(`${panel} [data-kind="ultra"]`);
+	await click();
+	for (let i = 0; i < 26; i++) await hold(1);
+	await pointAt(`${panel} [data-permission] button:nth-child(3)`);
+	await click();
+	for (let i = 0; i < 16; i++) await hold(1);
+	save("model-picker");
 } finally {
 	await page.close(BACKGROUND_CONTEXT);
 }
