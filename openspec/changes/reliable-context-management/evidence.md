@@ -126,3 +126,13 @@ Six mutations (size check, gaps, rules, tool pairs, goal, stop reason) each make
 Known defect, cost only: when old tool output is shortened, an outdated rules list before it is removed too. The provider then reprocesses 10,000 to 99,000 more estimated tokens in that request (four cases). Nothing is lost.
 
 Not proven: real providers and their token counts.
+
+## 5.9 Live run, open
+
+0.2.0 has been active on the user's installation since 2026-12-24. The user approved a bounded run and then chose to test in daily use.
+
+- The run with invented data used 8 requests and stayed at about 58,000 tokens, so the historian did not start.
+- In a real session, `claude-opus-5-6` made 14 historian calls and saved 14 chapters without a failure. Each answer used 2,407 to 2,992 output tokens. 0.1.0 allowed 1,800 and rejected answers that were cut off, which probably explains its missing chapters. This is not proven, because the prompt changed too.
+- The run showed that a step reported as finished without entry IDs could silently close another open step. Fixed in `b5959e4`; 238 of 238 tests pass on the active build.
+
+Still to see: a saved chapter replacing originals in a real request, from 90%. Known limits: a very long turn with a single late "open" report and no chapters can cause a handoff, and `step` can refuse a report while another step is open.
