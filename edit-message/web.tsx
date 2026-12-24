@@ -4,7 +4,7 @@ import type { ConversationKey } from "@earendil-works/pi-roam/v1/harness";
 import { AgentConversation, type SendPart } from "@earendil-works/pi-roam/v1/sessions";
 import { createPortal, EditIcon, useAction, useHost, useMessages } from "@earendil-works/pi-roam/v1/web";
 import { useSessionAgent } from "@earendil-works/pi-roam/v1/web/sessions";
-import { type ComposerButtonProps, composerPart } from "@earendil-works/pi-roam/v1/web/transcript";
+import { type ComposerButtonProps, type ComposerProps, composerPart } from "@earendil-works/pi-roam/v1/web/transcript";
 import { useLayoutEffect, useRef, useState } from "react";
 import { Editor } from "./editor.tsx";
 import { Edits, edit, messages } from "./plugin.ts";
@@ -26,10 +26,11 @@ function Pencils({ session, conversation }: Source) {
 	const host = useHost();
 	const { t } = useMessages(messages);
 	const opening = useAction(configure);
-	const action = useAction(configure);
-	const [showError, setShowError] = useState(false);
+	const submitting = useRef(false);
+	const [pending, setPending] = useState(false);
 	const [editing, setEditing] = useState<Preview>();
 	const [uncertain, setUncertain] = useState(false);
+	const [dock, setDock] = useState<HTMLElement | null>(null);
 	const [rows, setRows] = useState<HTMLElement[]>([]);
 
 	async function preview(entry: number) {
@@ -42,17 +43,18 @@ function Pencils({ session, conversation }: Source) {
 		);
 		if (result.kind === "done") {
 			setUncertain(false);
-			setShowError(false);
 			setEditing({ entry, ...result.value });
 		}
 	}
 
-	async function submit(parts: SendPart[]) {
-		if (!editing || !configure || uncertain) return;
+	const submit: ComposerProps["send"] = async (parts, how, ctx) => {
+		if (!editing || !configure || submitting.current || uncertain) throw new Error(t("changed"));
 		const { entry, tail } = editing;
+		submitting.current = true;
+		setPending(true);
 		let sending = false;
-		const result = await action.run((ctx) =>
-			host.root(async (root) => {
+		try {
+			await host.root(async (root) => {
 				const source = { session, conversation };
 				const service = withTicks(await root.get(Edits, source), "configure");
 				if (!service || !withTicks(await root.get(AgentConversation, source), "send"))
@@ -60,23 +62,26 @@ function Pencils({ session, conversation }: Source) {
 				const next = await service.branch({ entry, tail }, root);
 				const sender = withTicks(await root.get(AgentConversation, { session, conversation: next }), "send");
 				if (!sender) throw new Error("Cannot send to this session.");
-				// Never expose an empty branch. A lost acknowledgement must not invite a second send.
 				sending = true;
-				await sender.submit({ parts, whenBusy: "followUp", requestId: uuidv7() }, root);
+				await sender.submit({ parts: [...parts], whenBusy: how.whenBusy, requestId: uuidv7() }, root);
 				await configure.setMain({ conversation: next }, root);
-			}, ctx),
-		);
-		if (result.kind === "done") setEditing(undefined);
-		if (result.kind === "failed") {
-			setUncertain(sending);
-			setShowError(true);
+			}, ctx);
+			setEditing(undefined);
+		} catch (error) {
+			if (sending) setUncertain(true);
+			// The native composer restores the unsent draft and displays the refusal.
+			throw error;
+		} finally {
+			submitting.current = false;
+			setPending(false);
 		}
-	}
+	};
 
 	// The composer has no action slot on committed prompts. Match stable row keys, not
 	// their text or child counts: roamkit.fork can add a sibling action to the same row.
 	useLayoutEffect(() => {
 		const zone = marker.current?.closest("[data-attach-drop]");
+		setDock(marker.current?.closest<HTMLElement>("[data-main-foot]") ?? null);
 		if (!ready || !zone) return;
 		const selector = `[data-transcript="${conversation}"] [data-row-key^="e:"] [data-transcript-user="own"]`;
 		const find = () => {
@@ -92,9 +97,10 @@ function Pencils({ session, conversation }: Source) {
 	}, [ready, conversation]);
 	return (
 		<>
-			<span hidden ref={marker} />
+			<span hidden ref={marker} data-edit-source={editing && dock ? "" : undefined} />
 			{opening.error && <span role="alert">{opening.error}</span>}
 			{ready &&
+				dock &&
 				rows.map((row) => {
 					const entry = Number(row.closest<HTMLElement>("[data-row-key]")?.dataset.rowKey?.slice(2));
 					return (
@@ -117,16 +123,18 @@ function Pencils({ session, conversation }: Source) {
 					);
 				})}
 			{editing &&
+				dock &&
 				createPortal(
 					<Editor
 						parts={editing.parts}
-						pending={action.pending}
-						error={showError ? action.error : undefined}
+						pending={pending}
+						session={session}
+						conversation={conversation}
 						uncertain={uncertain}
 						abort={() => setEditing(undefined)}
 						submit={submit}
 					/>,
-					document.body,
+					dock,
 				)}
 		</>
 	);

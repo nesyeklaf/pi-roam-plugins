@@ -1,38 +1,22 @@
-.dialog {
-	margin: auto;
-	width: min(36rem, 92vw);
-	max-height: 85dvh;
-	padding: 1.25rem;
-	border: 1px solid color-mix(in srgb, currentColor 16%, transparent);
-	border-radius: 1rem;
-	color: CanvasText;
-	background: Canvas;
-	box-shadow: 0 1rem 4rem #0003;
+/* The original composer stays mounted, with its draft and undo stack untouched. */
+[data-composer]:has([data-edit-source]) {
+	display: none;
 }
-.dialog::backdrop {
-	background: #0006;
+.editor {
+	margin: 0;
+	padding: 0;
+	border: 0;
+	min-width: 0;
 }
-.dialog p {
-	margin: 0.6rem 0 1rem;
-	line-height: 1.45;
-	font-size: 0.9rem;
-}
-.dialog [role="alert"] {
-	color: light-dark(#9e241c, #ffaaa0);
-}
-.prompt {
-	max-height: 42dvh;
-	overflow: auto;
-}
-.chip {
-	background: color-mix(in srgb, currentColor 10%, transparent);
-	border-radius: 0.25rem;
-	padding: 0 0.2rem;
-}
-.actions {
+.bar {
 	display: flex;
-	flex-wrap: wrap;
-	justify-content: flex-end;
-	gap: 0.5rem;
-	margin-top: 1rem;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--semantic-dimension-space-gap-small);
+	font-size: 0.875rem;
+	line-height: 1.4;
+	padding: var(--semantic-dimension-space-padding-small) 0;
+}
+.bar button {
+	flex: none;
 }
