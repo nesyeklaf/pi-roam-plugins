@@ -2,9 +2,9 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import type { Message } from "@earendil-works/pi-roam/v1/worker";
-import { buildHandoffCut } from "../src/historian.ts";
+import { buildHandoffCut, renderReplacements } from "../src/historian.ts";
 import { createCalibration, estimateTokens, resolveConfig } from "../src/policy.ts";
-import type { ChapterCard, StepMarkRecord } from "../src/types.ts";
+import type { ChapterCard, ReplacementCut, StepMarkRecord } from "../src/types.ts";
 import { advance, loadScope, render } from "../src/view.ts";
 import { contextOf } from "./fixtures.ts";
 
@@ -172,4 +172,26 @@ it("says the fixed wording once, however many replacements there are", () => {
 		.filter((line) => line.startsWith("ddd"))
 		.join("\n");
 	assert.ok(tokensOf([all]) - tokensOf([chapterText]) <= 4_600, String(tokensOf([all]) - tokensOf([chapterText])));
+});
+
+it("says in a merged index line that released work is not known to be finished", () => {
+	const messages: Message[] = Array.from({ length: 501 }, (_, i) => ({
+		role: "user",
+		timestamp: i,
+		content: `request ${i}`,
+	}));
+	const scope = loadScope(contextOf(messages), messages, model, config, false);
+	const chapters = Array.from({ length: 500 }, (_, i) => card(i + 1));
+	const merged = (trigger: ReplacementCut["trigger"]) => {
+		const cut = {
+			trigger,
+			chapterIds: chapters.map(({ id }) => id),
+			snapshotEntryId: "501",
+		} as unknown as ReplacementCut;
+		const own = chapters.map((_, i) => i);
+		const [text] = [...renderReplacements({ ...scope, chapters }, new Map([[cut, own]])).values()];
+		return /^- entries 1 to .*$/m.exec(text?.text ?? "")?.[0] ?? "";
+	};
+	assert.match(merged("step-release"), /older chapters, not listed, some work not known to be finished;/);
+	assert.match(merged("step-replace"), /older chapters, not listed; /);
 });

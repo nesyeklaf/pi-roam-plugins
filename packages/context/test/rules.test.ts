@@ -67,10 +67,16 @@ async function session(t: TestContext) {
 	const rows = async (kind: string) =>
 		(await (await conv()).entries({ order: "ascending" }, 500, undefined, ctx)).items.filter((r) => r.kind === kind);
 	// The person's changes on this conversation, as the Inspector remote makes them (which has a test of its own).
-	const panel = new Engine(() => undefined);
-	const change = async (input: UserChange) => panel.userRules(await conv(), input, ctx);
-	const list = async () => panel.rules(await conv(), ctx);
-	return { h, conv, requests, ask, tool, rows, change, list, server };
+	// Opened anew after a restart.
+	let opened = await h.harness(ctx);
+	const panel = new Engine(() => opened);
+	const reopen = async () => {
+		opened = await h.harness(ctx);
+		return conv();
+	};
+	const change = async (input: UserChange) => panel.userRules(await reopen(), input, ctx);
+	const list = async () => panel.rules(await reopen(), ctx);
+	return { h, conv, requests, ask, tool, rows, change, list, server, durable: () => opened.durable };
 }
 const RULE = "Please never use cloud services for this project.";
 const SOURCE = "never use cloud services";
@@ -548,8 +554,12 @@ it("no longer lists a step replacement once its step is reopened", { timeout: 90
 	const range = { fromEntryId: (await rows("pi.assistant"))[0]!, toEntryId: (await rows("pi.assistant")).at(-1)! };
 	const write = (kind: "replacement" | "step", data: object) =>
 		conv.commit((tx) => append(tx, conv.id, kind, { version: 2, timestamp: 1, ...data } as never), ctx);
-	const mark = (state: "completed" | "open") => write("step", { ...range, state, source: "model" });
-	await mark("completed");
+	const mark = (state: "completed" | "open", part: object = range, timestamp = 1) =>
+		write("step", { ...part, state, source: "model", timestamp });
+	// Two steps: the tool round, and the answer after it.
+	const first = { fromEntryId: range.fromEntryId, toEntryId: range.fromEntryId };
+	await mark("completed", first);
+	await mark("completed", { fromEntryId: range.toEntryId, toEntryId: range.toEntryId });
 	await write("replacement", {
 		...range,
 		kind: "replacement",
@@ -562,8 +572,90 @@ it("no longer lists a step replacement once its step is reopened", { timeout: 90
 	});
 	const listed = async () => (await new Engine(() => undefined).report(conv, ctx)).cuts.map((c) => c.id);
 	assert.deepEqual(await listed(), ["cut-1"]);
+	// Only the tool round is reopened: the answer after it stays replaced.
+	await mark("open", first);
+	assert.deepEqual(await listed(), ["cut-1"]);
 	await mark("open");
 	assert.deepEqual(await listed(), []);
 	await mark("completed");
 	assert.deepEqual(await listed(), ["cut-1"]);
+	// A release ends the same way, by a mark after it.
+	await write("replacement", {
+		...range,
+		kind: "replacement",
+		trigger: "step-release",
+		id: "cut-2",
+		snapshotEntryId: range.toEntryId,
+		chapterIds: [],
+		tokensBefore: 2,
+		tokensAfter: 1,
+	});
+	await mark("open", range, 2);
+	assert.deepEqual(await listed(), []);
+});
+
+it(
+	"counts a message queued before a pane change as older, however late it is placed",
+	{ timeout: 90_000 },
+	async (t) => {
+		const s = await session(t);
+		await s.ask("hello");
+		const conv = await s.conv();
+		const person = { kind: "person", person: "p1", name: "Alex" } as never;
+		const submit = async (text: string) => {
+			const { content, entry } = inputDraft(person, text, []);
+			return conv.submit({ type: "input", content, entry, whenBusy: "followUp" }, ctx);
+		};
+		let release = () => {};
+		const gate = new Promise<void>((resolve) => {
+			release = resolve;
+		});
+		let started = () => {};
+		const running = new Promise<void>((resolve) => {
+			started = resolve;
+		});
+		s.h.respond([
+			async () => {
+				started();
+				await gate;
+				return fauxAssistantMessage([fauxText("ok")]);
+			},
+			...Array.from({ length: 30 }, () => () => fauxAssistantMessage([fauxText("ok")])),
+		]);
+		const first = await submit("a long task");
+		await running;
+		const queued = await submit("Use port 8 for the server.");
+		const withdrawn = await submit("Use port 7 for the server.");
+		await s.change({ add: "Use port 9." });
+		await withdrawn.abort(ctx);
+		release();
+		assert.equal((await first.wait(ctx)).status, "done");
+		assert.equal((await queued.wait(ctx)).status, "done");
+		const users = await userMessages(conv, ctx);
+		const id = users.find((m) => m.text.startsWith("Use port 8"))!.id;
+		const panel = new Engine(() => ({ durable: s.durable() }) as never);
+		const late = await panel.modelRules(conv, { source: id, text: "Use port 8." }, ctx);
+		assert.match(late, /Ask the user/);
+		// Neither the queued nor the withdrawn one blocks what the user writes afterwards.
+		const after = await submit("Now use port 6 for the server.");
+		assert.equal((await after.wait(ctx)).status, "done");
+		const saved = await panel.modelRules(conv, { source: "Now use port 6", text: "Use port 6." }, ctx);
+		assert.match(saved, /Saved r2/);
+	},
+);
+
+it("does not carry a rule from before a reset, however long the history", { timeout: 90_000 }, async (t) => {
+	const s = await session(t);
+	await s.ask("hello");
+	await s.change({ add: "Before the reset." });
+	const conv = await s.conv();
+	await conv.commit(async (tx) => {
+		for (let i = 0; i < 300; i++) await tx.appendEntry(conv.id, { kind: "test.filler", data: {} });
+	}, ctx);
+	await conv.reset(undefined, ctx);
+	await conv.configure({ compaction: { enabled: false, keepRecentTokens: 1 } }, ctx);
+	await s.ask("x".repeat(20_000));
+	await s.durable().waitForTask(await conv.compact(undefined, ctx), ctx);
+	assert.ok((await conv.context(ctx)).head, "compacted");
+	assert.deepEqual((await s.list()).rules, []);
 });

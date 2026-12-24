@@ -7,7 +7,7 @@ import * as policy from "./policy.ts";
 import { buildPruneCut, entryTokens, findTailStart, planToolPrune, projectEntries } from "./prune.ts";
 import { collectFileActivity } from "./read.ts";
 import { placeRules, renderRules } from "./rules.ts";
-import { covered, hiddenBy, runs, type Span, stepState } from "./steps.ts";
+import { covered, hiddenBy, isHideable, runs, type Span, spansOf, stepState } from "./steps.ts";
 import type { ContextConfig, CutRecord, HandoffCut, LogEntry, ReplacementCut } from "./types.ts";
 import { PI_CONTEXT_TOOLS, PI_CONTEXT_SCHEMA_VERSION as version } from "./types.ts";
 
@@ -46,7 +46,11 @@ export function loadScope(
 	};
 }
 /** `raw` and `shown` hold the entries after the handoff, as logged and as the model sees them, at the same index. */
+/** Counted for tests: a projection reads the whole session, so a reduction may only need a few. */
+export let projections = 0;
+
 export function project(scope: ReturnType<typeof loadScope>) {
+	projections++;
 	const { entries, cuts, undone, overheadChars, config, cal, cwd } = scope;
 	const active = cuts.filter(({ id }) => !undone.has(id));
 	const handoff = active.findLast(
@@ -57,39 +61,108 @@ export function project(scope: ReturnType<typeof loadScope>) {
 		entries.findIndex(({ id }) => id === handoff?.firstKeptEntryId),
 	);
 	const replacements = active.filter((cut) => cut.kind === "replacement");
-	const done = replacements.length ? stepState(entries, scope.chapters, scope.marks).done : new Set<number>();
-	// Reopened work shows in the original again. A release hid unfinished work to begin with.
-	const holds = (cut: ReplacementCut, own: readonly number[]) =>
-		cut.trigger !== "step-replace" || own.every((i) => done.has(i));
-	const hidden = new Map(
-		[...hiddenBy(entries, replacements, holds)].flatMap(([cut, own]) => {
-			const kept = own.filter((i) => i >= start);
-			return kept.length ? [[cut, kept] as const] : [];
-		}),
-	);
-	const gone = new Set([...hidden.values()].flat());
-	// The real budget, also in a forced pass, so that the next request renders the same text.
-	const inserts = renderReplacements({ ...scope, maxContext: scope.budget }, hidden);
-	const raw = entries.slice(start).filter((_, i) => !gone.has(start + i));
 	const pruned = active.flatMap((cut) => (cut.kind === "prune" ? cut.pruned : []));
-	const shown = projectEntries(raw, pruned, config, cwd);
-	const sum = (...kinds: LogEntry["kind"][]): number =>
-		shown.reduce((total, entry) => total + (kinds.includes(entry.kind) ? entryTokens(entry, cal) : 0), 0);
+	const state = replacements.length ? stepState(entries, scope.chapters, scope.marks) : undefined;
+	// Finished work stays replaced while it is finished, a release until a later mark calls its work open.
+	const keeps = (cut: ReplacementCut, i: number): boolean => {
+		if (cut.trigger === "step-replace") return state?.done.has(i) === true;
+		const mark = state?.newest.get(i);
+		return mark?.state !== "open" || mark.timestamp <= cut.timestamp;
+	};
 	const system = policy.estimateTokens(overheadChars, cal);
 	const rebuiltAt = cuts.some(({ id }) => !scope.recorded.has(id)) ? Number.POSITIVE_INFINITY : scope.rebuiltAt;
-	const visible = shown.flatMap(({ kind, id }) => (kind === "tool-result" ? [] : [Number.parseInt(id, 10)]));
-	const placed = placeRules(scope.lists, rebuiltAt, visible);
-	const inserted = [
-		handoff?.handoffText,
-		...[...inserts.values()].map(({ text }) => text),
-		...[...placed.values()].map(({ rules }) => renderRules(rules)),
-	];
-	const other =
-		inserted.reduce((total, text) => total + policy.estimateTokens(text?.length ?? 0, cal), 0) +
-		sum("other", "custom");
-	const parts = { system, user: sum("user"), assistant: sum("assistant"), toolResults: sum("tool-result"), other };
-	const total = Object.values(parts).reduce((a, b) => a + b);
-	return { ...scope, handoff, pruned, gone, inserts, placed, start, raw, shown, tokens: { ...parts, total } };
+	const lay = (held: readonly ReplacementCut[]) => {
+		const hidden = new Map(
+			[...hiddenBy(entries, held, keeps)].flatMap(([cut, own]) => {
+				const kept = own.filter((i) => i >= start);
+				return kept.length ? [[cut, kept] as const] : [];
+			}),
+		);
+		const gone = new Set([...hidden.values()].flat());
+		// The real budget, also in a forced pass, so that the next request renders the same text.
+		const inserts = renderReplacements({ ...scope, maxContext: scope.budget }, hidden);
+		const raw = entries.slice(start).filter((_, i) => !gone.has(start + i));
+		const shown = projectEntries(raw, pruned, config, cwd);
+		const sum = (...kinds: LogEntry["kind"][]): number =>
+			shown.reduce((total, entry) => total + (kinds.includes(entry.kind) ? entryTokens(entry, cal) : 0), 0);
+		const visible = shown.flatMap(({ kind, id }) => (kind === "tool-result" ? [] : [Number.parseInt(id, 10)]));
+		const placed = placeRules(scope.lists, rebuiltAt, visible);
+		const inserted = [
+			handoff?.handoffText,
+			...[...inserts.values()].map(({ text }) => text),
+			...[...placed.values()].map(({ rules }) => renderRules(rules)),
+		];
+		const other =
+			inserted.reduce((total, text) => total + policy.estimateTokens(text?.length ?? 0, cal), 0) +
+			sum("other", "custom");
+		const parts = { system, user: sum("user"), assistant: sum("assistant"), toolResults: sum("tool-result"), other };
+		const total = Object.values(parts).reduce((a, b) => a + b);
+		// The replacements that still hide something: the others no longer apply to the request.
+		const hiding = new Set([...hidden.keys()].map(({ id }) => id));
+		return { gone, hiding, inserts, placed, raw, shown, tokens: { ...parts, total } };
+	};
+	const over = (total: number) => scope.maxContext > 0 && total >= config.fallbackCutRatio * scope.maxContext;
+	let laid = lay(replacements);
+	let pins: ReplacementCut[] = [];
+	// The originals of reopened work return if the request stays below the fallback limit with them.
+	if (state && over(laid.tokens.total)) {
+		const reopened = reopenedPins(scope, replacements, laid.gone, state.newest);
+		if (reopened.length) {
+			// Persisted, so that no later reduction shows and hides them by turns. A budget that a forced pass lowered
+			// hides them for this request only: it says nothing about how full the context is.
+			const isFull =
+				laid.tokens.total >= config.fallbackCutRatio * scope.budget ||
+				(scope.realPressure ?? 0) >= config.fallbackCutRatio;
+			let kept = reopened;
+			laid = lay([...replacements, ...kept]);
+			// The newest reopening comes back first if only some fit.
+			for (const pin of reopened.length > 1 ? reopened : []) {
+				const rest = kept.filter((other) => other !== pin);
+				const tried = lay([...replacements, ...rest]);
+				if (!over(tried.tokens.total)) [kept, laid] = [rest, tried];
+			}
+			if (isFull) pins = kept;
+		}
+	}
+	return { ...scope, handoff, pruned, start, pins, ...laid };
+}
+
+/**
+ * A release for each run of reopened entries that no replacement holds any more, newest reopening first. It keeps the
+ * chapter in their place, labelled. What the user took out of a replacement by undoing it is not among them.
+ */
+function reopenedPins(
+	scope: ReturnType<typeof loadScope>,
+	replacements: readonly ReplacementCut[],
+	gone: ReadonlySet<number>,
+	newest: ReturnType<typeof stepState>["newest"],
+): ReplacementCut[] {
+	const { entries, cuts, undone, chapters } = scope;
+	const undoneCuts = cuts.filter((cut) => cut.kind === "replacement" && undone.has(cut.id)) as ReplacementCut[];
+	const restored = new Set([...hiddenBy(entries, undoneCuts).values()].flat());
+	const spans = chapterSpans(entries, chapters);
+	return [...hiddenBy(entries, replacements)]
+		.flatMap(([cut, own]) => {
+			const back = own.filter((i) => !gone.has(i) && !restored.has(i));
+			return spansOf(entries, back).map(({ from, to }): ReplacementCut => {
+				const marked = back.filter((i) => i >= from && i <= to).map((i) => newest.get(i)?.timestamp ?? 0);
+				const held = entries.slice(from, to + 1).some((entry) => entry.toolName === PI_CONTEXT_TOOLS.NOTEBOOK);
+				const { notebook, ...rest } = cut;
+				return {
+					...rest,
+					id: randomUUID(),
+					trigger: "step-release",
+					reopened: true,
+					// Just after the reopening it answers, so that only a later one returns the originals.
+					timestamp: Math.max(cut.timestamp, ...marked) + 1,
+					fromEntryId: (entries[from] as LogEntry).id,
+					toEntryId: (entries[to] as LogEntry).id,
+					chapterIds: spans.filter((span) => span.from <= to && span.to >= from).map((span) => span.card.id),
+					...(held && notebook && { notebook }),
+				};
+			});
+		})
+		.sort((a, b) => b.timestamp - a.timestamp);
 }
 
 /** Below the fallback limit, replacing steps has to save this share of the budget: each pass rewrites the cache. */
@@ -103,7 +176,7 @@ const RELEASE_TARGET = 0.75;
  * the view.
  */
 function replaceSteps(view: View, tailFrom: number, timestamp: number): ReplacementCut[] {
-	const { entries, chapters, marks, cuts, undone, config, maxContext } = view;
+	const { entries, chapters, marks, cuts, undone, config, cal, maxContext } = view;
 	const limit = config.fallbackCutRatio * maxContext;
 	const { done, currentFrom, known } = stepState(entries, chapters, marks);
 	const spans = chapterSpans(entries, chapters);
@@ -117,46 +190,70 @@ function replaceSteps(view: View, tailFrom: number, timestamp: number): Replacem
 			).values(),
 		].flat(),
 	);
-	const added: ReplacementCut[] = [];
-	let { gone, tokens } = view;
-	const tryRun = ({ from, to }: Span, trigger: ReplacementCut["trigger"]) => {
+	const shown = new Map(view.shown.map((entry) => [entry.id, entry]));
+	const used = new Set([...view.inserts.values()].flatMap(({ cut }) => cut.chapterIds));
+	// A run is only worth it if it shows more than the chapters it adds. Estimated: a projection per run is too slow.
+	const toCut = ({ from, to }: Span, trigger: ReplacementCut["trigger"]): ReplacementCut[] => {
 		const [first, last, snapshot] = [entries[from], entries[to], entries.at(-1)];
-		if (!first || !last || !snapshot) return;
-		const held = entries.slice(from, to + 1).some((entry) => entry.toolName === PI_CONTEXT_TOOLS.NOTEBOOK);
-		const cut: ReplacementCut = {
-			version,
-			timestamp,
-			id: randomUUID(),
-			kind: "replacement",
-			trigger,
-			fromEntryId: first.id,
-			toEntryId: last.id,
-			chapterIds: spans.filter((span) => span.from <= to && span.to >= from).map((span) => span.card.id),
-			...(held && view.notebook.content.trim() && { notebook: view.notebook.content }),
-			snapshotEntryId: snapshot.id,
-			tokensBefore: view.tokens.total,
-			tokensAfter: 0,
-		};
-		const next = project({ ...view, cuts: [...cuts, ...added, cut] });
-		if (next.tokens.total >= tokens.total) return;
-		added.push({ ...cut, tokensAfter: next.tokens.total });
-		({ gone, tokens } = next);
+		if (!first || !last || !snapshot) return [];
+		const range = entries.slice(from, to + 1);
+		const chapterIds = spans.filter((span) => span.from <= to && span.to >= from).map((span) => span.card.id);
+		let saved = 0;
+		for (const entry of range.filter(isHideable)) {
+			const now = shown.get(entry.id);
+			if (now) saved += entryTokens(now, cal);
+		}
+		for (const { card } of spans)
+			if (chapterIds.includes(card.id) && !used.has(card.id)) saved -= policy.estimateTokens(card.text.length, cal);
+		if (saved <= 0) return [];
+		for (const id of chapterIds) used.add(id);
+		const held = range.some((entry) => entry.toolName === PI_CONTEXT_TOOLS.NOTEBOOK);
+		return [
+			{
+				version,
+				timestamp,
+				id: randomUUID(),
+				kind: "replacement",
+				trigger,
+				fromEntryId: first.id,
+				toEntryId: last.id,
+				chapterIds,
+				...(held && view.notebook.content.trim() && { notebook: view.notebook.content }),
+				snapshotEntryId: snapshot.id,
+				tokensBefore: view.tokens.total,
+				tokensAfter: 0,
+			},
+		];
 	};
+	const laid = (list: readonly ReplacementCut[]) => project({ ...view, cuts: [...cuts, ...list] });
 	const free = (i: number) => i >= view.start && i < tailFrom && !view.gone.has(i);
 	const isCovered = covered(entries, chapters);
 	const finished = (i: number) => free(i) && done.has(i) && isCovered(i) && !restored.has(i);
-	for (const run of runs(entries, finished, chapterOf)) tryRun(run, "step-replace");
-	if (view.tokens.total < limit && view.tokens.total - tokens.total < MIN_STEP_SAVINGS * maxContext) return [];
+	let added = runs(entries, finished, chapterOf).flatMap((run) => toCut(run, "step-replace"));
+	let next = added.length ? laid(added) : view;
+	if (next.tokens.total >= view.tokens.total) [added, next] = [[], view];
+	if (view.tokens.total < limit && view.tokens.total - next.tokens.total < MIN_STEP_SAVINGS * maxContext) return [];
 	// A budget lowered to make a request fit must not give up open work: only real pressure does.
 	const real = view.realPressure ?? view.tokens.total / maxContext;
 	// Without any step nothing tells one span from another: the handoff of the whole prefix, which says more, takes over.
-	if (tokens.total < limit || real < config.fallbackCutRatio || !known) return added;
-	const open = (i: number) => free(i) && i < currentFrom && !gone.has(i);
-	for (const run of runs(entries, open, chapterOf)) {
-		if (tokens.total <= Math.min(RELEASE_TARGET * maxContext, limit - 1)) break;
-		tryRun(run, "step-release");
+	if (next.tokens.total >= limit && real >= config.fallbackCutRatio && known) {
+		const open = (i: number) => free(i) && i < currentFrom && !next.gone.has(i);
+		const releases = runs(entries, open, chapterOf).flatMap((run) => toCut(run, "step-release"));
+		const all = releases.length ? laid([...added, ...releases]) : next;
+		if (all.tokens.total < next.tokens.total) {
+			const target = Math.min(RELEASE_TARGET * maxContext, limit - 1);
+			// Each further run makes the view smaller, so halving finds the fewest, oldest first, that reach the target.
+			let [low, high, reached] = [1, releases.length, all];
+			while (low < high) {
+				const middle = (low + high) >> 1;
+				const tried = laid([...added, ...releases.slice(0, middle)]);
+				if (tried.tokens.total <= target) [high, reached] = [middle, tried];
+				else low = middle + 1;
+			}
+			[added, next] = [[...added, ...releases.slice(0, high)], reached];
+		}
 	}
-	return added;
+	return added.map((cut) => ({ ...cut, tokensAfter: next.tokens.total }));
 }
 
 /** What the view needs next: a cut to apply, a chapter to write, or nothing. */
@@ -239,7 +336,9 @@ export function nextStep(view: View, timestamp: number): { cuts?: CutRecord[]; c
 
 export function advance(scope: ReturnType<typeof loadScope>, now: number) {
 	let view = project(scope);
-	const added: CutRecord[] = [];
+	const size = { tokensBefore: view.tokens.total, tokensAfter: view.tokens.total };
+	const added: CutRecord[] = view.pins.map((pin) => ({ ...pin, ...size }));
+	if (added.length) view = project({ ...scope, cuts: [...scope.cuts, ...added] });
 	for (let pass = 0; pass < 8; pass++) {
 		const { cuts, chunk } = nextStep(view, now);
 		if (!cuts) return { view, added, chunk };
@@ -284,7 +383,7 @@ export function render(messages: readonly Message[], { order, raw, shown, handof
 		}
 		const entry = visible.get(id);
 		if (!entry) return;
-		if (message.role !== "toolResult") list(Number.parseInt(id, 10));
+		list(Number.parseInt(id, 10));
 		if (message.role !== "toolResult" || !entry.changed) {
 			output.push(message);
 			return;

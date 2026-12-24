@@ -16,7 +16,7 @@ import type {
 	TaskId,
 	Tx,
 } from "@earendil-works/pi-roam/v1/worker";
-import { LiveDoc } from "@earendil-works/pi-roam/v1/worker";
+import { InboxDoc, LiveDoc } from "@earendil-works/pi-roam/v1/worker";
 import type { OpenHarness } from "@earendil-works/pi-roam/v1/worker/harness";
 import { type RuleChange, type Rules, type Status, Stop, type StopReason, type Warning } from "../own.ts";
 import {
@@ -48,7 +48,6 @@ import {
 	userMessages,
 	userRule,
 } from "./rules.ts";
-import { hiddenBy, stepState } from "./steps.ts";
 import { stopTask } from "./stop.ts";
 import { applyNotebookAction } from "./tools.ts";
 import {
@@ -615,13 +614,6 @@ export class Engine {
 		const archived = view.chapters
 			.filter((card) => named.has(card.id) && !summaries.some((text) => text.includes(card.text)))
 			.map((card) => ({ id: card.id, from: card.fromEntryId, to: card.toEntryId }));
-		// A replacement of a step that was reopened no longer applies to the request, so it is not listed.
-		const { done } = stepState(view.entries, view.chapters, view.marks);
-		const reopened = (cut: CutRecord) =>
-			cut.kind === "replacement" &&
-			cut.trigger === "step-replace" &&
-			!view.undone.has(cut.id) &&
-			[...hiddenBy(view.entries, [cut]).values()].flat().some((i) => !done.has(i));
 		return {
 			archived,
 			stop: state.stopped,
@@ -638,7 +630,8 @@ export class Engine {
 				.reverse()
 				.map((e) => e.id),
 			cuts: view.cuts
-				.filter((c) => !reopened(c))
+				// A replacement that hides nothing any more, its step reopened, no longer applies to the request.
+				.filter((c) => c.kind !== "replacement" || view.undone.has(c.id) || view.hiding.has(c.id))
 				.map((c) => ({
 					id: c.id,
 					before: c.tokensBefore,
@@ -693,19 +686,35 @@ export class Engine {
 			return { ...outcome, rules: state ?? current };
 		});
 	}
+	durable() {
+		const durable = this.open()?.durable;
+		if (!durable) throw new Error("harness not available");
+		return durable;
+	}
 	/** The model's change through its tool. */
 	async modelRules(conv: Conversation, request: RuleRequest, ctx: Context) {
-		const outcome = await this.changeRules<RuleOutcome>(conv, ctx, async (current) =>
-			modelRule(current, request, await userMessages(conv, ctx), this.config.rulesMaxTokens),
-		);
+		const outcome = await this.changeRules<RuleOutcome>(conv, ctx, async (current) => {
+			// A withdrawn input has no entry and so blocks nothing.
+			const queued = new Set<number>();
+			for (const id of current.paneQueued ?? []) {
+				const record = await (await this.durable().submission(id, ctx))?.status(ctx);
+				if (record?.entry !== undefined) queued.add(record.entry);
+			}
+			const users = await userMessages(conv, ctx);
+			return modelRule(current, request, users, this.config.rulesMaxTokens, queued);
+		});
 		if (outcome.full) await this.record(this.state(conv.id), conv.id, "rules-full", ctx);
 		return outcome.text;
 	}
 	/** A person's change in the pane. */
 	async userRules(conv: Conversation, change: UserChange, ctx: Context): Promise<RuleChange> {
 		const { rules, rejected } = await this.changeRules(conv, ctx, async (current) => {
+			// The queue before the newest entry: an input placed between the two reads is then counted twice, not lost.
+			const inbox = await this.durable().snapshot(InboxDoc, conv.id, ctx);
+			const paneQueued = inbox?.items.flatMap((item) => (item.mode === "write" ? [] : [item.id]));
 			const latest = (await conv.entries({}, 1, undefined, ctx)).items[0]?.id ?? 0;
-			return userRule(current, change, latest, this.config.rulesMaxTokens);
+			const { state, rejected } = userRule(current, change, latest, this.config.rulesMaxTokens);
+			return { rejected, ...(state && { state: { ...state, paneQueued } }) };
 		});
 		return { ...this.listed(rules), rejected };
 	}

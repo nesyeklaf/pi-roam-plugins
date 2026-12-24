@@ -29,19 +29,25 @@ export function stepState(
 	entries: readonly LogEntry[],
 	chapters: readonly ChapterCard[],
 	marks: readonly StepMarkRecord[],
-): { done: ReadonlySet<number>; currentFrom: number; known: boolean } {
+): {
+	done: ReadonlySet<number>;
+	currentFrom: number;
+	known: boolean;
+	/** The newest mark of each marked entry. */
+	newest: ReadonlyMap<number, StepMarkRecord>;
+} {
 	const index = indexById(entries);
-	const located = (list: readonly Pick<StepMarkRecord, "fromEntryId" | "toEntryId" | "state">[]) =>
-		list.flatMap(({ fromEntryId, toEntryId, state }) => {
-			const span = spanOf(index, fromEntryId, toEntryId);
-			return span ? [{ ...span, state }] : [];
+	const located = <T extends Pick<StepMarkRecord, "fromEntryId" | "toEntryId" | "state">>(list: readonly T[]) =>
+		list.flatMap((record) => {
+			const span = spanOf(index, record.fromEntryId, record.toEntryId);
+			return span ? [{ ...span, state: record.state, record }] : [];
 		});
 	const reported = located(chapterSpans(entries, chapters).flatMap(({ card }) => card.steps ?? []));
 	const marked = located(marks);
-	const newest = new Map<number, StepMarkRecord["state"]>();
-	for (const mark of marked) each(mark, (i) => newest.set(i, mark.state));
+	const newest = new Map<number, StepMarkRecord>();
+	for (const mark of marked) each(mark, (i) => newest.set(i, mark.record));
 	const reopened = ({ from, to }: Span) => {
-		for (let i = from; i <= to; i++) if (newest.get(i) === "open") return true;
+		for (let i = from; i <= to; i++) if (newest.get(i)?.state === "open") return true;
 		return false;
 	};
 	const settled = marked.filter((mark) => mark.state === "completed" && !reopened(mark));
@@ -49,7 +55,7 @@ export function stepState(
 		(step) => step.state === "open" && !settled.some((mark) => mark.from <= step.from && mark.to > step.to),
 	);
 	const done = new Set<number>();
-	const judge = (unit: (typeof reported)[number], byHistorian: boolean) => {
+	const judge = (unit: Span & { state: StepMarkRecord["state"] }, byHistorian: boolean) => {
 		if (unit.state !== "completed" || reopened(unit)) return;
 		const contradicted = openSteps.some(
 			(step) =>
@@ -66,13 +72,13 @@ export function stepState(
 	if (currentFrom < 0) currentFrom = 0;
 	const unfinished = [
 		...openSteps,
-		...marked.filter((mark) => mark.state === "open" && newest.get(mark.to) === "open"),
+		...marked.filter((mark) => mark.state === "open" && newest.get(mark.to)?.state === "open"),
 	];
 	const furthest = unfinished.toSorted((a, b) => b.to - a.to)[0];
 	if (furthest && furthest.to >= lastDone) currentFrom = Math.min(currentFrom, furthest.from);
 	const newestMark = marked.at(-1);
 	if (newestMark?.state === "open") currentFrom = Math.min(currentFrom, newestMark.from);
-	return { done, currentFrom, known: reported.length + marked.length > 0 };
+	return { done, currentFrom, known: reported.length + marked.length > 0, newest };
 }
 
 /** Only assistant and tool entries are ever hidden. Messages of the user and the system always stay. */
@@ -119,11 +125,22 @@ export function runs(
 	return found;
 }
 
-/** The entries each replacement that `holds` hides, as indexes: the whole rounds inside its range. */
+/** Runs of entries that nothing but entries which are never hidden separates. */
+export function spansOf(entries: readonly LogEntry[], indexes: readonly number[]): Span[] {
+	const spans: { from: number; to: number }[] = [];
+	for (const i of indexes) {
+		const last = spans.at(-1);
+		if (last && !entries.slice(last.to + 1, i).some(isHideable)) last.to = i;
+		else spans.push({ from: i, to: i });
+	}
+	return spans;
+}
+
+/** The entries each replacement hides, as indexes: the whole rounds inside its range that it `keeps`. */
 export function hiddenBy(
 	entries: readonly LogEntry[],
 	cuts: readonly ReplacementCut[],
-	holds: (cut: ReplacementCut, own: readonly number[]) => boolean = () => true,
+	keeps: (cut: ReplacementCut, i: number) => boolean = () => true,
 ): Map<ReplacementCut, number[]> {
 	const index = indexById(entries);
 	const rounds = toolRounds(entries);
@@ -134,11 +151,18 @@ export function hiddenBy(
 		if (!span) continue;
 		const own = rounds
 			.filter((round) =>
-				round.every((i) => i >= span.from && i <= span.to && !taken.has(i) && isHideable(entries[i] as LogEntry)),
+				round.every(
+					(i) =>
+						i >= span.from &&
+						i <= span.to &&
+						!taken.has(i) &&
+						isHideable(entries[i] as LogEntry) &&
+						keeps(cut, i),
+				),
 			)
 			.flat()
 			.sort((a, b) => a - b);
-		if (!own.length || !holds(cut, own)) continue;
+		if (!own.length) continue;
 		for (const i of own) taken.add(i);
 		hidden.set(cut, own);
 	}

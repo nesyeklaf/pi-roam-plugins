@@ -148,6 +148,8 @@ export interface ReplacementCut extends CutBase {
 	readonly kind: "replacement";
 	/** `step-release` also hides work not known to be finished, at the last limit before a handoff. */
 	readonly trigger: "step-replace" | "step-release";
+	/** A release that keeps the chapter of a reopened step whose originals did not fit any more. */
+	readonly reopened?: true;
 	readonly fromEntryId: string;
 	readonly toEntryId: string;
 	/** Chapters are immutable, so the text is rendered from them. Empty only for a release without a chapter. */

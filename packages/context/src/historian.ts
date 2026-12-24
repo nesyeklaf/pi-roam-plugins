@@ -26,7 +26,7 @@ import {
 import { estimateTokens } from "./policy.ts";
 import { findProtectedEntryIds } from "./prune.ts";
 import { collectFileActivity, type FileActivity } from "./read.ts";
-import { stepState } from "./steps.ts";
+import { spansOf, stepState } from "./steps.ts";
 import type {
 	ChapterCard,
 	ContextConfig,
@@ -785,7 +785,9 @@ export function renderReplacements(
 	const once = (key: string) => !said.has(key) && Boolean(said.add(key));
 	const texts = new Map<string, { cut: ReplacementCut; text: string }>();
 	for (const [cut, own] of [...hidden].sort((a, b) => (a[1][0] ?? 0) - (b[1][0] ?? 0))) {
-		const [from, to] = [indexOfId(entries, cut.fromEntryId), indexOfId(entries, cut.toEntryId)];
+		// What the cut still hides: a reopened step in its range shows in the original again.
+		const hides = spansOf(entries, own);
+		const [from, to] = [own[0] ?? 0, own.at(-1) ?? 0];
 		const mine = spans.filter((span) => cut.chapterIds.includes(span.card.id));
 		const index: string[] = [];
 		const full: string[] = [];
@@ -800,7 +802,8 @@ export function renderReplacements(
 			if (place.full) full.push(chapterSection(card));
 			else if (place.line) index.push(place.line);
 		}
-		const wider = mine.some((span) => span.from < from || span.to > to) && (index.length || full.length);
+		const beyond = hides.length > 1 || mine.some((span) => span.from < from || span.to > to);
+		const wider = beyond && (index.length || full.length);
 		if (wider && once("wider"))
 			full.push("Where a chapter covers more than the entries replaced, the originals still shown count.");
 		// The hidden entries no chapter covers, and their runs.
@@ -840,10 +843,12 @@ export function renderReplacements(
 		const lines = !index.length ? "" : once("index") ? section(INDEX_TITLE, index) : index.join("\n");
 		// Nothing left to say: the merged index line of an earlier replacement covers it.
 		if (!id || (!lines && !rest.length)) continue;
-		const range = `Entries ${cut.fromEntryId} to ${cut.toEntryId}`;
+		const range = `Entries ${hides.map((span) => `${entries[span.from]?.id} to ${entries[span.to]?.id}`).join(" and ")}`;
 		const originals = `User messages stay. ${PI_CONTEXT_TOOLS.READ} returns the originals.`;
 		let label: string;
-		if (cut.trigger === "step-release")
+		if (cut.reopened)
+			label = ` ${range}: this work was reopened and is not finished. Its originals do not fit the context: read these entries before you rely on it, and ask the user if that leaves it unclear. ${originals}`;
+		else if (cut.trigger === "step-release")
 			label = once("release")
 				? ` ${range}: this work is not known to be finished and left the view at the context limit. Read it before you rely on it; if that leaves it unclear, ask the user. ${originals}`
 				: ` ${range}, not known to be finished.`;

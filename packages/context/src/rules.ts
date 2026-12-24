@@ -4,7 +4,7 @@
  */
 import { agentTool, type Context } from "@earendil-works/pi-roam/v1";
 import { INPUT_ENTRY, inputAuthor, saidParts } from "@earendil-works/pi-roam/v1/harness";
-import { type Conversation, type Cursor, section } from "@earendil-works/pi-roam/v1/worker";
+import { type Conversation, type Cursor, type SubmissionId, section } from "@earendil-works/pi-roam/v1/worker";
 import { ContextTools } from "../contract.ts";
 import { createCalibration, estimateMessageTokens } from "./policy.ts";
 import { PI_CONTEXT_SCHEMA_VERSION as VERSION } from "./types.ts";
@@ -33,17 +33,20 @@ export interface RulesRecord {
 	readonly rules: readonly Rule[];
 	/** The newest entry at the last change in the pane. Only a later message of the user changes the list again. */
 	readonly paneAt?: number | undefined;
+	/** Inputs still queued at that change: written before it, wherever they are placed. */
+	readonly paneQueued?: readonly SubmissionId[] | undefined;
 }
 
-export type RuleState = Pick<RulesRecord, "next" | "rules" | "paneAt">;
+export type RuleState = Pick<RulesRecord, "next" | "rules" | "paneAt" | "paneQueued">;
 export const emptyRules: RuleState = { next: 1, rules: [] };
 /** Only the state: a change made from a stored record must not take its time along. */
-export const rulesRecord = ({ next, rules, paneAt }: RuleState): RulesRecord => ({
+export const rulesRecord = ({ next, rules, paneAt, paneQueued }: RuleState): RulesRecord => ({
 	version: VERSION,
 	timestamp: Date.now(),
 	next,
 	rules,
 	...(paneAt !== undefined && { paneAt }),
+	...(paneQueued?.length && { paneQueued }),
 });
 export const isRules = (data: unknown): data is RulesRecord => {
 	const record = data as Partial<RulesRecord> | undefined;
@@ -153,6 +156,8 @@ export function modelRule(
 	request: RuleRequest,
 	users: readonly UserMessage[],
 	limit = RULES_MAX_TOKENS,
+	/** The entries of inputs that were queued at the last pane change. */
+	queued: ReadonlySet<number> = new Set(),
 ): RuleOutcome {
 	const source = cite(request.source, users);
 	const reject = (text: string) => ({ text: `Not saved: ${text}` });
@@ -163,7 +168,7 @@ export function modelRule(
 	const { replaces } = request;
 	const target = current.rules.find((rule) => rule.id === replaces);
 	if (replaces && !target) return reject(`there is no rule ${replaces}.`);
-	if (source.row <= (current.paneAt ?? 0))
+	if (source.row <= (current.paneAt ?? 0) || queued.has(source.row))
 		return reject(
 			"the user changed the standing rules in the Context pane after that message. Ask the user; only a later message of theirs counts.",
 		);
