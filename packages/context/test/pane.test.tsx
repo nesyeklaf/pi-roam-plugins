@@ -376,7 +376,7 @@ it("names cuts and formats numbers and times in the language of the app", { time
 			used: 0,
 			budget: { version: 1, attempts: 5000, inputTokens: 0, outputTokens: 0, failures: 3, retryAt },
 			// Not the time of `since`, which would satisfy the check for it.
-			events: [{ type: "failed", at: at + 61_000, fromEntryId: "1", toEntryId: "2" }],
+			events: [{ type: "failed", at: at + 61_000, fromEntryId: "1", toEntryId: "2", durationMs: 1200 }],
 		},
 	};
 	const methods = {
@@ -401,6 +401,8 @@ it("names cuts and formats numbers and times in the language of the app", { time
 			assert.ok(text.includes(new Date(at).toLocaleString(language)), "counted since");
 			assert.ok(text.includes(new Date(retryAt).toLocaleTimeString(language)), "paused until");
 			assert.ok(text.includes(new Date(at + 61_000).toLocaleTimeString(language)), "event time");
+			assert.match(text, language === "de" ? /0,280 tok/ : /0\.280 tok/);
+			assert.match(text, language === "de" ? /1,2 s/ : /1\.2 s/);
 			for (const trigger of triggers) assert.ok(!text.includes(trigger), trigger);
 			if (language === "de")
 				for (const label of [

@@ -64,6 +64,14 @@ import { advance, loadScope, project, render, type View } from "./view.ts";
 type ModelInfo = Pick<Model<Api>, "id" | "provider" | "contextWindow">;
 /** The tail a forced pass keeps, longest first, as shares of its lowered budget. */
 const TAIL_SHARES = [0.7, 0.55, 0.4, 0.3, 0.2, 0.1];
+/**
+ * The passes, in order: each tail share, then the shortest tail with the lowered budget lowered again. The text of a
+ * handoff is sized by that budget, and beside large instructions it can be what does not fit.
+ */
+const FORCED_PASSES = [
+	...TAIL_SHARES.map((tailShare) => ({ tailShare, scale: 1 })),
+	...[0.5, 0.25].map((scale) => ({ tailShare: 0.1, scale })),
+];
 /** What the hook API carries beyond its v1 type: it is the task runtime. */
 type Runtime = HookApi & { readonly settings?: { readonly stream?: OutputOptions } };
 const keyOf = (m: ModelInfo) => `${m.provider}/${m.id}`;
@@ -278,8 +286,9 @@ export class Engine {
 		// unlike a changed density per character, also counts images. The longest tail that passes wins.
 		const factor = Math.min(1, first.view.tokens.total / first.check.tokens);
 		const maxContext = Math.floor(Math.min(scope.maxContext, limit) * factor);
-		for (const tailShare of TAIL_SHARES) {
-			const input = { ...scope, maxContext, realPressure, tailShare };
+		for (const [pass, { tailShare, scale }] of FORCED_PASSES.entries()) {
+			const budget = Math.floor(maxContext * scale);
+			const input = { ...scope, maxContext: budget, realPressure, tailShare, noStepCuts: pass > 0 };
 			const forced = advance(input, now);
 			// No more than it takes: the cuts in the order they were planned, so a prune before any handoff.
 			for (let n = 1; n < forced.added.length; n++) {

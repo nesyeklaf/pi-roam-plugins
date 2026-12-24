@@ -10,11 +10,12 @@ import {
 	type Message,
 	type Model,
 } from "@earendil-works/pi-roam/v1/worker";
+import { measure } from "../src/budget.ts";
 import { coveredEnd, uncoveredRanges } from "../src/coverage.ts";
 import { Engine } from "../src/engine.ts";
 import { buildHandoffCut, fitToBudget, runChapterCall, selectNextChapterChunk } from "../src/historian.ts";
 import { createCalibration, resolveConfig } from "../src/policy.ts";
-import { type CutRecord, PI_CONTEXT_SCHEMA_VERSION as version } from "../src/types.ts";
+import { type ChapterCard, type CutRecord, PI_CONTEXT_SCHEMA_VERSION as version } from "../src/types.ts";
 import { advance, loadScope, nextStep, project, render } from "../src/view.ts";
 
 const model = { id: "claude-test", provider: "opaque-roam-key", contextWindow: 1_000_000 };
@@ -433,4 +434,44 @@ it("keeps the tail a forced pass asks for, and prunes before it hands off", () =
 		advance({ ...tight, tailShare: 0.7 }, 1).added.map((cut) => cut.trigger),
 		["warm-prune"],
 	);
+});
+
+it("hands off in a later forced pass when the step cuts leave a request that does not fit", () => {
+	// The check counts 30,000 tokens that the estimate does not see, so no estimate below a limit settles it.
+	const engine = Object.assign(new Engine(() => undefined), {
+		config: resolveConfig(),
+		counter: (list: readonly Message[]) => Math.ceil(measure(list).bytes * 0.28) + 30_000,
+	});
+	const target = { id: "claude-test", provider: "p", contextWindow: 64_000, maxTokens: 4_000 } as Model<Api>;
+	const bulk = (name: string, tokens: number) => assistant(`${name} ${"w".repeat(tokens / 0.28)}`);
+	const messages = [user("goal"), bulk("finished", 8_000), bulk("current", 16_000), user("next"), assistant("on it")];
+	const logged = context(messages);
+	const finished: ChapterCard = {
+		...card(2, 2),
+		steps: [{ title: "A", state: "completed", fromEntryId: "2", toEntryId: "2" }],
+	};
+	const chapter = { kind: "roamkit.context.chapter", id: 6, data: finished } as unknown as EntryRecord;
+	const view = { ...logged, entries: [...logged.entries, chapter], contributions: [...logged.contributions, []] };
+	const options = { state: engine.state(1 as ConversationId), required: 0, now: 1, cacheCold: false };
+	const { added, check, limit } = engine.build(view, messages, target, options);
+	assert.ok(check.fits, `${check.tokens} of ${limit}`);
+	assert.ok(
+		added.some((cut) => cut.kind === "handoff"),
+		String(added.map((cut) => cut.trigger)),
+	);
+});
+
+it("shrinks the handoff text when no tail alone lets the request fit beside large instructions", () => {
+	const engine = Object.assign(new Engine(() => undefined), { config: resolveConfig() });
+	const target = { id: "claude-test", provider: "p", contextWindow: 64_000, maxTokens: 4_000 } as Model<Api>;
+	const system = { role: "system", content: "i".repeat(74_000), timestamp: ++clock } as Message;
+	const turns = Array.from({ length: 30 }, (_, i) => [
+		user(`request ${i} ${"detail ".repeat(200)}`),
+		assistant("done ".repeat(100)),
+	]);
+	const messages = [system, ...turns.flat(), user("latest: run the port test")];
+	const options = { state: engine.state(1 as ConversationId), required: 0, now: 1, cacheCold: false };
+	const { output, check, limit } = engine.build(context(messages, [system]), messages, target, options);
+	assert.ok(check.fits, `${check.tokens} of ${limit}`);
+	assert.match(JSON.stringify(output), /latest: run the port test/);
 });

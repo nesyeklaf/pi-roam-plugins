@@ -43,6 +43,11 @@ export function loadScope(
 		realPressure: undefined as number | undefined,
 		/** Set by a forced pass, which tries shares until one fits: the tail a handoff keeps, as a share of `maxContext`. */
 		tailShare: undefined as number | undefined,
+		/**
+		 * Set by the later forced passes: step cuts that leave a request too large would keep the handoff, which takes more,
+		 * from ever running.
+		 */
+		noStepCuts: false,
 	};
 }
 /** `raw` and `shown` hold the entries after the handoff, as logged and as the model sees them, at the same index. */
@@ -106,13 +111,18 @@ export function project(scope: ReturnType<typeof loadScope>) {
 	let pins: ReplacementCut[] = [];
 	// The originals of reopened work return if the request stays below the fallback limit with them.
 	if (state && over(laid.tokens.total)) {
-		const reopened = reopenedPins(scope, replacements, laid.gone, state.newest);
+		// Persisted, so that no later reduction shows and hides them by turns. A budget that a forced pass lowered
+		// hides them for this request only: it says nothing about how full the context is.
+		const isFull =
+			laid.tokens.total >= config.fallbackCutRatio * scope.budget ||
+			(scope.realPressure ?? 0) >= config.fallbackCutRatio;
+		// Full, only a reopening that no answer has followed stays out. Originals that were back are open work like any
+		// other: a release takes them after the rest.
+		const answered = entries.findLast((entry) => entry.kind === "assistant")?.timestamp ?? 0;
+		const reopened = reopenedPins(scope, replacements, laid.gone, state.newest).filter(
+			(pin) => !isFull || pin.timestamp > answered,
+		);
 		if (reopened.length) {
-			// Persisted, so that no later reduction shows and hides them by turns. A budget that a forced pass lowered
-			// hides them for this request only: it says nothing about how full the context is.
-			const isFull =
-				laid.tokens.total >= config.fallbackCutRatio * scope.budget ||
-				(scope.realPressure ?? 0) >= config.fallbackCutRatio;
 			let kept = reopened;
 			laid = lay([...replacements, ...kept]);
 			// The newest reopening comes back first if only some fit.
@@ -178,7 +188,9 @@ const RELEASE_TARGET = 0.75;
 function replaceSteps(view: View, tailFrom: number, timestamp: number): ReplacementCut[] {
 	const { entries, chapters, marks, cuts, undone, config, cal, maxContext } = view;
 	const limit = config.fallbackCutRatio * maxContext;
-	const { done, currentFrom, known } = stepState(entries, chapters, marks);
+	const replacements = cuts.filter((cut) => cut.kind === "replacement") as ReplacementCut[];
+	const left = new Set([...hiddenBy(entries, replacements).values()].flat());
+	const { done, currentFrom, known, reopened } = stepState(entries, chapters, marks, left);
 	const spans = chapterSpans(entries, chapters);
 	const chapterOf = (i: number) => spans.find(({ from, to }) => i >= from && i <= to)?.card.id ?? "";
 	// The user undid these, so they stay as long as anything else may give way.
@@ -186,7 +198,7 @@ function replaceSteps(view: View, tailFrom: number, timestamp: number): Replacem
 		[
 			...hiddenBy(
 				entries,
-				cuts.filter((cut) => cut.kind === "replacement" && undone.has(cut.id)) as ReplacementCut[],
+				replacements.filter((cut) => undone.has(cut.id)),
 			).values(),
 		].flat(),
 	);
@@ -210,6 +222,7 @@ function replaceSteps(view: View, tailFrom: number, timestamp: number): Replacem
 		const held = range.some((entry) => entry.toolName === PI_CONTEXT_TOOLS.NOTEBOOK);
 		return [
 			{
+				...(trigger === "step-release" && reopened.has(from) && { reopened: true as const }),
 				version,
 				timestamp,
 				id: randomUUID(),
@@ -238,10 +251,11 @@ function replaceSteps(view: View, tailFrom: number, timestamp: number): Replacem
 	// Without any step nothing tells one span from another: the handoff of the whole prefix, which says more, takes over.
 	if (next.tokens.total >= limit && real >= config.fallbackCutRatio && known) {
 		const open = (i: number) => free(i) && i < currentFrom && !next.gone.has(i);
-		const releases = runs(entries, open, chapterOf).flatMap((run) => toCut(run, "step-release"));
-		const all = releases.length ? laid([...added, ...releases]) : next;
-		if (all.tokens.total < next.tokens.total) {
-			const target = Math.min(RELEASE_TARGET * maxContext, limit - 1);
+		const release = (reopenedOnes: boolean, target: number) => {
+			const may = (i: number) => open(i) && reopened.has(i) === reopenedOnes;
+			const releases = runs(entries, may, chapterOf).flatMap((run) => toCut(run, "step-release"));
+			const all = releases.length ? laid([...added, ...releases]) : next;
+			if (all.tokens.total >= next.tokens.total) return;
 			// Each further run makes the view smaller, so halving finds the fewest, oldest first, that reach the target.
 			let [low, high, reached] = [1, releases.length, all];
 			while (low < high) {
@@ -251,7 +265,10 @@ function replaceSteps(view: View, tailFrom: number, timestamp: number): Replacem
 				else low = middle + 1;
 			}
 			[added, next] = [[...added, ...releases.slice(0, high)], reached];
-		}
+		};
+		release(false, Math.min(RELEASE_TARGET * maxContext, limit - 1));
+		// Reopened steps leave last, and only as far as the limit needs.
+		if (next.tokens.total >= limit) release(true, limit - 1);
 	}
 	return added.map((cut) => ({ ...cut, tokensAfter: next.tokens.total }));
 }
@@ -321,7 +338,8 @@ export function nextStep(view: View, timestamp: number): { cuts?: CutRecord[]; c
 	// A forced pass takes any saving before it gives up whole entries, whether or not it pays for the cache rewrite.
 	if (plan && (isPrune || (tailShare !== undefined && over(config.fallbackCutRatio))))
 		return { cuts: [buildPruneCut({ ...prune, trigger: isPrune ? action : "warm-prune", plan })] };
-	const replaced = over(config.historianSwapRatio) ? replaceSteps(view, tailFrom, timestamp) : [];
+	const steps = !view.noStepCuts && over(config.historianSwapRatio);
+	const replaced = steps ? replaceSteps(view, tailFrom, timestamp) : [];
 	const left = replaced.at(-1)?.tokensAfter ?? total;
 	const enough = replaced.length > 0 && left < config.fallbackCutRatio * maxContext;
 	// The handoff of the whole prefix is the last resort: it also takes the steps that are still open.

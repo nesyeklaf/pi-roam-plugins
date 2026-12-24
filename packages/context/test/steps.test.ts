@@ -323,9 +323,53 @@ describe("review of the step reduction", () => {
 		assert.deepEqual(advance(forced, 1).added, []);
 	});
 
-	it("keeps an older range current that the newest mark reopened", () => {
+	it("keeps only the own entries of a range that the newest mark reopened", () => {
 		const marks = [mark(6, 7, "completed"), mark(4, 5, "open")];
-		assert.equal(entries[stepState(entries, [], marks).currentFrom]?.id, "4");
+		const { currentFrom, reopened } = stepState(entries, [], marks);
+		assert.equal(currentFrom, entries.length);
+		assert.deepEqual([...reopened], [3, 4]);
+	});
+
+	it("keeps what follows current for an open step, not for one that had left the view", () => {
+		const messages = [user("goal"), ...round("a", 1), user("next"), ...round("b", 1)];
+		const { entries } = scopeOf(messages, claude, []);
+		const from = (left: number[]) => stepState(entries, [], [mark(2, 3, "open")], new Set(left)).currentFrom;
+		assert.equal(from([]), 1);
+		assert.equal(from([1, 2]), 3);
+	});
+
+	it("does not move the current investigation when a finished step is reopened", () => {
+		const messages = [user("goal"), ...round("a", 1), ...round("b", 1), user("next"), say("on it")];
+		const { entries } = scopeOf(messages, claude, []);
+		const chapters = [card(2, 3, [step("A", "completed", 2, 3)])];
+		const current = (marks: StepMarkRecord[]) => stepState(entries, chapters, marks).currentFrom;
+		assert.equal(current([mark(2, 3, "open")]), current([]));
+	});
+
+	it("releases what follows a step that had left the view and was reopened", () => {
+		const messages = [
+			user("goal"),
+			...round("a", 0.3 * budget),
+			...round("b", 0.97 * budget),
+			user("next"),
+			say(tail),
+		];
+		const released = {
+			kind: "replacement",
+			trigger: "step-release",
+			id: "r",
+			timestamp: 1,
+			fromEntryId: "2",
+			toEntryId: "3",
+			chapterIds: ["chapter-2"],
+			snapshotEntryId: "7",
+			tokensBefore: 1,
+			tokensAfter: 1,
+		} as unknown as ReplacementCut;
+		const marks = [{ ...mark(2, 3, "open"), timestamp: 1_000_000 }];
+		const scope = scopeOf(messages, claude, [card(2, 3, []), card(4, 5, [])], marks);
+		const { added } = advance({ ...scope, cuts: [released] }, 1_000_001);
+		assert.deepEqual(steps(added), ["step-release 2-3", "step-release 4-5"]);
 	});
 
 	it("hides whole tool rounds only", () => {
@@ -403,11 +447,15 @@ describe("a reopened step", () => {
 		card(2, 5, [step("A", "completed", 2, 3), step("B", "open", 4, 5)], "A: done. B: still failing."),
 		card(6, 7, [step("C", "completed", 6, 7)], "C: done."),
 	];
-	/** The user reopens a range after what was reduced at `now` 1. */
-	const reopen = (from: number, to: number, timestamp = 10) => ({ ...mark(from, to, "open", "user"), timestamp });
-	/** Another step is reported since, so that the reopened one is not the current investigation any more. */
-	const moved = { ...mark(6, 7, "completed"), timestamp: 20 };
-	const grown = (messages: Message[], share: number) => [...messages, ...round("d", Math.round(share * budget))];
+	/** Later than every message of these tests: marks and reductions after them. */
+	const at = (n: number) => 1_000_000 + n;
+	const reopen = (from: number, to: number, timestamp = at(10)) => ({ ...mark(from, to, "open", "user"), timestamp });
+	/** The model has worked on, as rounds that are shares of the budget, and answered since the reopening. */
+	const answered = (messages: Message[], ...shares: number[]) => [
+		...messages,
+		...shares.flatMap((share, i) => round(`d${i}`, Math.round(share * budget))),
+		{ ...say("still open"), timestamp: at(15) },
+	];
 
 	it("returns a released step", () => {
 		const messages = abc(0.1, 0.96, 0.05);
@@ -417,7 +465,7 @@ describe("a reopened step", () => {
 		// The same conversation with less in B, so that its originals fit.
 		const smaller = abc(0.1, 0.5, 0.05);
 		const after = { ...scopeOf(smaller, claude, aBc(), [reopen(4, 5)]), cuts: released };
-		const { view, added } = advance(after, 11);
+		const { view, added } = advance(after, at(11));
 		assert.deepEqual(added, []);
 		assert.match(textOf(render(smaller, view)), /work on b /);
 		assert.doesNotMatch(textOf(render(smaller, view)), /Entries 4 to 5/);
@@ -431,7 +479,7 @@ describe("a reopened step", () => {
 		const first = advance(scope, 1).added;
 		assert.deepEqual(steps(first), ["step-replace 2-3", "step-replace 6-7"]);
 		const marks = [reopen(2, 3)];
-		const second = advance({ ...scope, cuts: first, marks }, 11);
+		const second = advance({ ...scope, cuts: first, marks }, at(11));
 		assert.deepEqual(steps(second.added), ["step-release 2-3"]);
 		const sent = textOf(render(messages, second.view));
 		assert.match(sent, /Entries 2 to 3: this work was reopened and is not finished\. Its originals do not fit/);
@@ -439,7 +487,7 @@ describe("a reopened step", () => {
 		assert.doesNotMatch(sent, /work on a |Entries 2 to 3: finished|pi-context handoff/);
 		// The same request again, and a later one where much else has left: the decision stays.
 		const cuts = [...first, ...second.added];
-		const third = advance({ ...scope, cuts, marks }, 12);
+		const third = advance({ ...scope, cuts, marks }, at(12));
 		assert.deepEqual(third.added, []);
 		assert.deepEqual(render(messages, third.view), render(messages, second.view));
 		const small = abc(0.3, 0.1, 0.01);
@@ -448,25 +496,35 @@ describe("a reopened step", () => {
 			/work on a /,
 		);
 		// Only a new reopening asks again.
-		const later = { ...scopeOf(small, claude, aBc(), [...marks, reopen(2, 3, Date.now() + 1_000)]), cuts };
+		const later = { ...scopeOf(small, claude, aBc(), [...marks, reopen(2, 3, at(1_000))]), cuts };
 		assert.match(textOf(render(small, project(later))), /work on a /);
 		// What the user undoes returns, whether it fits or not.
 		const undone = project({ ...scope, cuts, marks, undone: new Set([second.added[0]!.id]) });
 		assert.match(textOf(render(messages, undone)), /work on a /);
 	});
 
-	it("leaves again, once and for good, when the session outgrows the room it returned into", () => {
+	it("stays once it has returned, older open work leaves first, and it leaves last", () => {
 		const messages = abc(0.3, 0.55, 0.1);
 		const scope = scopeOf(messages, claude, aBc());
 		const first = advance(scope, 1).added;
-		const marks = [reopen(2, 3), moved];
-		const shown = advance({ ...scope, cuts: first, marks }, 21);
+		const marks = [reopen(2, 3)];
+		const shown = advance({ ...scope, cuts: first, marks }, at(11));
 		assert.deepEqual(shown.added, []);
 		assert.match(textOf(render(messages, shown.view)), /work on a /);
-		const long = grown(messages, 0.12);
-		const full = advance({ ...scopeOf(long, claude, aBc(), marks), cuts: first }, 22);
-		assert.deepEqual(steps(full.added), ["step-release 2-3"]);
-		assert.doesNotMatch(textOf(render(long, full.view)), /work on a /);
+
+		// Growth: the older unfinished B gives way, not the reopened A, and no handoff follows.
+		const long = answered(messages, 0.2);
+		const grown = advance({ ...scopeOf(long, claude, aBc(), marks), cuts: first }, at(20));
+		assert.deepEqual(steps(grown.added), ["step-release 4-5"]);
+		const sent = textOf(render(long, grown.view));
+		assert.match(sent, /work on a /);
+		assert.doesNotMatch(sent, /work on b /);
+
+		// More than B can make room for: A follows, labelled, and stays out.
+		const longer = answered(messages, 0.4, 0.3);
+		const full = advance({ ...scopeOf(longer, claude, aBc(), marks), cuts: first }, at(20));
+		assert.deepEqual(steps(full.added), ["step-release 4-5", "step-release 2-3"]);
+		assert.match(textOf(render(longer, full.view)), /Entries 2 to 3: this work was reopened and is not finished/);
 		const back = { ...scopeOf(messages, claude, aBc(), marks), cuts: [...first, ...full.added] };
 		assert.doesNotMatch(textOf(render(messages, project(back))), /work on a /);
 	});
@@ -475,8 +533,8 @@ describe("a reopened step", () => {
 		const messages = abc(0.3, 0.35, 0.1);
 		const scope = scopeOf(messages, claude, aBc());
 		const first = advance(scopeOf(abc(0.3, 0.62, 0.01), claude, aBc()), 1).added;
-		const forced = { ...scope, cuts: first, marks: [reopen(2, 3), moved], maxContext: 200_000, realPressure: 0.5 };
-		const { view, added } = advance(forced, 21);
+		const forced = { ...scope, cuts: first, marks: [reopen(2, 3)], maxContext: 200_000, realPressure: 0.5 };
+		const { view, added } = advance(forced, at(21));
 		assert.ok(!steps(added).includes("step-release 2-3"), String(steps(added)));
 		assert.doesNotMatch(textOf(render(messages, view)), /work on a /);
 	});
@@ -487,7 +545,7 @@ describe("a reopened step", () => {
 		const scope = scopeOf(messages, claude, [card(2, 7, all, "A, B and C: done.")]);
 		const first = advance(scope, 1).added;
 		assert.deepEqual(steps(first), ["step-replace 2-7"]);
-		const { view, added } = advance({ ...scope, cuts: first, marks: [reopen(4, 5)] }, 11);
+		const { view, added } = advance({ ...scope, cuts: first, marks: [reopen(4, 5)] }, at(11));
 		assert.deepEqual(added, []);
 		const sent = textOf(render(messages, view));
 		assert.match(sent, /work on b /);
@@ -505,12 +563,12 @@ describe("a reopened step", () => {
 		const scope = scopeOf(messages, claude, chapters);
 		const first = advance(scope, 1).added;
 		assert.deepEqual(steps(first), ["step-replace 2-3", "step-replace 4-5"]);
-		const marks = [reopen(4, 5, 10), reopen(2, 3, 11)];
-		const { view, added } = advance({ ...scope, cuts: first, marks }, 12);
-		assert.deepEqual(steps(added), ["step-release 4-5"]);
+		const marks = [reopen(2, 3, at(10)), reopen(4, 5, at(11))];
+		const { view, added } = advance({ ...scope, cuts: first, marks }, at(12));
+		assert.deepEqual(steps(added), ["step-release 2-3"]);
 		const sent = textOf(render(messages, view));
-		assert.match(sent, /work on a /);
-		assert.doesNotMatch(sent, /work on b /);
+		assert.match(sent, /work on b /);
+		assert.doesNotMatch(sent, /work on a /);
 	});
 });
 

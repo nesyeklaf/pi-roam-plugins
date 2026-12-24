@@ -22,19 +22,23 @@ const each = ({ from, to }: Span, visit: (i: number) => void) => {
  * A step is finished if the historian or the newest mark says so and neither says otherwise. An open step of the
  * historian is not contradicted by a finished part the historian itself reports inside it, and a completed mark that
  * holds it and ends later supersedes it.
- * The current investigation is what follows the last finished step, or the last request if none is finished. It starts
- * earlier for the open step that reaches furthest, if past that point, and for an open step the newest mark names.
+ * The current investigation is what follows the last step that was ever finished, or the last request if none was. It
+ * starts earlier for the open step that reaches furthest, if past that point. Reopening is not part of that: a reopened
+ * step, finished or gone from the view before (`left`), and the step the newest mark calls open keep only their own
+ * entries, which a release takes last (`reopened`).
  */
 export function stepState(
 	entries: readonly LogEntry[],
 	chapters: readonly ChapterCard[],
 	marks: readonly StepMarkRecord[],
+	left: ReadonlySet<number> = new Set(),
 ): {
 	done: ReadonlySet<number>;
 	currentFrom: number;
 	known: boolean;
 	/** The newest mark of each marked entry. */
 	newest: ReadonlyMap<number, StepMarkRecord>;
+	reopened: ReadonlySet<number>;
 } {
 	const index = indexById(entries);
 	const located = <T extends Pick<StepMarkRecord, "fromEntryId" | "toEntryId" | "state">>(list: readonly T[]) =>
@@ -55,30 +59,38 @@ export function stepState(
 		(step) => step.state === "open" && !settled.some((mark) => mark.from <= step.from && mark.to > step.to),
 	);
 	const done = new Set<number>();
+	const reopenedDone = new Set<number>();
 	const judge = (unit: Span & { state: StepMarkRecord["state"] }, byHistorian: boolean) => {
-		if (unit.state !== "completed" || reopened(unit)) return;
+		if (unit.state !== "completed") return;
 		const contradicted = openSteps.some(
 			(step) =>
 				step.from <= unit.to &&
 				step.to >= unit.from &&
 				!(byHistorian && step.from <= unit.from && step.to >= unit.to && step.to - step.from > unit.to - unit.from),
 		);
-		if (!contradicted) each(unit, (i) => done.add(i));
+		const into = reopened(unit) ? reopenedDone : done;
+		if (!contradicted) each(unit, (i) => into.add(i));
 	};
 	for (const unit of reported) judge(unit, true);
 	for (const unit of marked) judge(unit, false);
-	const lastDone = done.size ? Math.max(...done) : -1;
+	const lastDone = Math.max(-1, ...done, ...reopenedDone);
 	let currentFrom = lastDone >= 0 ? lastDone + 1 : entries.findLastIndex((entry) => entry.kind === "user");
 	if (currentFrom < 0) currentFrom = 0;
+	const gone = ({ from, to }: Span) => {
+		for (let i = from; i <= to; i++) if (reopenedDone.has(i) || left.has(i)) return true;
+		return false;
+	};
 	const unfinished = [
 		...openSteps,
-		...marked.filter((mark) => mark.state === "open" && newest.get(mark.to)?.state === "open"),
+		...marked.filter((mark) => mark.state === "open" && newest.get(mark.to)?.state === "open" && !gone(mark)),
 	];
 	const furthest = unfinished.toSorted((a, b) => b.to - a.to)[0];
 	if (furthest && furthest.to >= lastDone) currentFrom = Math.min(currentFrom, furthest.from);
+	const reopenedNow = new Set(reopenedDone);
 	const newestMark = marked.at(-1);
-	if (newestMark?.state === "open") currentFrom = Math.min(currentFrom, newestMark.from);
-	return { done, currentFrom, known: reported.length + marked.length > 0, newest };
+	if (newestMark?.state === "open") each(newestMark, (i) => reopenedNow.add(i));
+	for (const i of done) reopenedNow.delete(i);
+	return { done, currentFrom, known: reported.length + marked.length > 0, newest, reopened: reopenedNow };
 }
 
 /** Only assistant and tool entries are ever hidden. Messages of the user and the system always stay. */
