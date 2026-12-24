@@ -1,0 +1,93 @@
+.waiting {
+	display: grid;
+	gap: var(--semantic-dimension-space-gap-small, 8px);
+	padding-block: var(--semantic-dimension-space-padding-small);
+}
+
+.waitingTitle {
+	display: block;
+	inline-size: 40%;
+	block-size: 1.25rem;
+}
+
+.waitingBody {
+	display: block;
+	block-size: 4rem;
+}
+
+.why {
+	margin: 0;
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+	overflow-wrap: anywhere;
+}
+
+.pane {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-padding-medium);
+	min-inline-size: 0;
+}
+
+.narrow {
+	padding: var(--semantic-dimension-space-padding-medium);
+}
+
+.pane > button {
+	align-self: start;
+}
+
+.sample {
+	min-inline-size: 0;
+}
+
+.sampleName {
+	margin: 0 0 var(--semantic-dimension-space-padding-small);
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+}
+
+.dismissBar {
+	display: flex;
+	align-items: center;
+	justify-content: flex-end;
+	flex-wrap: wrap;
+	gap: var(--semantic-dimension-space-gap-small, 8px);
+	font: var(--semantic-typography-ui-secondary);
+	color: var(--semantic-color-text-secondary);
+}
+
+.dismissButton {
+	font: inherit;
+	color: inherit;
+	border: 1px solid currentColor;
+	border-radius: 0.5rem;
+	background: transparent;
+	min-inline-size: 2rem;
+	min-block-size: 2rem;
+	cursor: pointer;
+}
+
+.dismissButton:disabled {
+	cursor: wait;
+}
+
+@media (pointer: coarse) {
+	.dismissButton {
+		min-inline-size: 44px;
+		min-block-size: 44px;
+	}
+}
+
+/* The renderer floats its 26px Export trigger above the block on desktop, even when transparent.
+   Share the line, but leave an 8px gap and keep any wider export notice off the dismiss button. */
+@media (hover: hover) {
+	.dismissBar:has([data-genui-dismiss="dismiss"]) {
+		padding-inline-end: 34px;
+	}
+
+	.dismissButton {
+		position: relative;
+		z-index: 6;
+	}
+}

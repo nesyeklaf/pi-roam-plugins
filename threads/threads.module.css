@@ -1,0 +1,258 @@
+/* The rail as the coding app lays it out (its stylesheet is private; its `--rail-*` insets come from the app's frame),
+ * and the groups' own lines on the same grid. */
+.rail {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-small);
+	padding-inline: var(--rail-inset, 0px);
+	--rail-step: calc(var(--semantic-dimension-size-icon) + var(--semantic-dimension-space-control-gap-large));
+	--rail-group-gap: calc(var(--semantic-dimension-space-gap-small) + var(--semantic-dimension-space-gap-x-small));
+}
+
+/* The rail is at least as tall as its scroller, so the bottom groups have a bottom to stand at. The sidebar's scroller
+ * holds the rail in a box of its own, the phone's drawer holds it directly. */
+:has(> .rail) {
+	display: flex;
+	flex-direction: column;
+}
+
+:has(> .rail):not([data-coding-rail-scroll]) {
+	min-block-size: 100%;
+}
+
+.rail,
+.views,
+.browse,
+.places {
+	flex: 1 0 auto;
+}
+
+.bottom {
+	margin-block-start: auto;
+	padding-block-end: var(--semantic-dimension-space-gap-small);
+}
+
+/* The Inbox has no header to end Pinned. */
+.groups:not(:empty) + .places {
+	margin-block-start: var(--rail-group-gap);
+}
+
+/* Search takes the line's room, New and its ⋯ only their own at its end; what other plugins add to the header gets a
+ * line each below. */
+.actions {
+	flex-wrap: wrap;
+	gap: 0;
+	--semantic-color-background-fill-ghost-hover: var(--semantic-color-background-fill-ghost-neutral-hover);
+	--semantic-color-background-fill-ghost-active: var(--semantic-color-background-fill-ghost-neutral-active);
+}
+
+.actions:empty,
+.section:empty,
+.groups:empty {
+	display: none;
+}
+
+.actions > * {
+	flex: 1 1 100%;
+	min-inline-size: 0;
+}
+
+.actions > :first-child {
+	flex: 1 1 0;
+}
+
+.chevron > svg {
+	inline-size: 100%;
+	block-size: 100%;
+}
+
+/* New and what the header sections draw (Search), aligned with the rows below. */
+.actions [data-icon-start] {
+	justify-content: flex-start;
+	gap: var(--semantic-dimension-space-control-gap-large);
+	min-inline-size: 0;
+	padding-inline-start: var(--rail-row-start);
+	color: var(--semantic-color-text-secondary);
+}
+
+.actions [data-icon-start] svg,
+.new [data-icon-button] {
+	color: var(--semantic-color-icon-secondary);
+}
+
+.new {
+	flex: none;
+	gap: 0;
+	padding-inline-end: var(--rail-row-end);
+}
+
+.new .newButton {
+	flex: none;
+	padding-inline: var(--rail-row-end);
+}
+
+.views {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-small);
+}
+
+/* The library's tabs, smaller, on the rows' grid: the first tab starts where the sessions' names do. */
+.views .tabs {
+	margin-inline: var(--rail-row-start) var(--rail-row-end);
+	border-block-end-color: var(--semantic-color-border-edge);
+}
+
+.views .tab {
+	padding-block: var(--semantic-dimension-space-gap-x-small) var(--semantic-dimension-space-padding-small);
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+	transition: color var(--semantic-transition-feedback);
+}
+
+.views .tab:is(:hover, [data-active]) {
+	color: var(--semantic-color-text-primary);
+}
+
+/* The library widens a focused tab, and the line under it would keep that width. */
+.views .tab:focus-visible {
+	margin-inline: 0;
+	padding-inline: 0;
+}
+
+.views .indicator {
+	background: var(--semantic-color-text-primary);
+	block-size: var(--semantic-dimension-border-width-medium);
+}
+
+.views .browse {
+	padding-block-start: 0;
+}
+
+.section {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-x-small);
+}
+
+.rail :is(ul, .list) {
+	gap: 0;
+}
+
+.sectionTitle {
+	color: var(--semantic-color-text-secondary);
+}
+
+.groups {
+	display: flex;
+	flex-direction: column;
+	gap: var(--semantic-dimension-space-gap-small);
+}
+
+.fold,
+.archivedLine {
+	display: flex;
+	align-items: center;
+	justify-content: flex-start;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	inline-size: 100%;
+	min-block-size: var(--semantic-dimension-size-medium);
+	padding-inline: var(--rail-row-start) var(--rail-row-end);
+	--semantic-color-background-fill-ghost-hover: var(--semantic-color-background-fill-ghost-neutral-hover);
+	--semantic-color-background-fill-ghost-active: var(--semantic-color-background-fill-ghost-neutral-active);
+}
+
+/* A step larger and brighter than the sessions' names below it. */
+.fold {
+	color: color-mix(in oklab, var(--semantic-color-text-secondary), var(--semantic-color-text-primary));
+	font: var(--semantic-typography-ui-label);
+}
+
+/* At the line's end, beside the arrow. */
+.count {
+	margin-inline-start: auto;
+	color: var(--semantic-color-text-secondary);
+	font-variant-numeric: tabular-nums;
+}
+
+.chevron {
+	display: inline-flex;
+	margin-inline-start: auto;
+	inline-size: var(--semantic-dimension-size-icon);
+	block-size: var(--semantic-dimension-size-icon);
+	transition: rotate var(--semantic-transition-movement-disclosure);
+}
+
+.count + .chevron {
+	margin-inline-start: 0;
+}
+
+[aria-expanded="false"] .chevron {
+	rotate: -90deg;
+}
+
+.note {
+	display: block;
+	padding-inline: var(--rail-row-start) var(--rail-row-end);
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-tertiary);
+}
+
+.more {
+	color: var(--semantic-color-text-secondary);
+}
+
+.archived {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.archivedLine {
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+}
+
+.name {
+	flex: 1;
+	min-inline-size: 0;
+	overflow: hidden;
+	text-align: start;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+@media (width < 48rem) {
+	.fold,
+	.archivedLine,
+	.actions [data-icon-start] {
+		min-block-size: var(--semantic-dimension-size-large);
+	}
+
+	.views .tab {
+		min-block-size: var(--semantic-dimension-size-large);
+		font: var(--semantic-typography-ui-primary);
+	}
+
+	/* The names are larger here too. */
+	.fold {
+		font-size: var(--semantic-typography-ui-lead-font-size);
+	}
+}
+
+.feedback {
+	position: sticky;
+	inset-block-start: 0;
+	z-index: 2;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--semantic-dimension-space-gap-x-small);
+	padding-inline: var(--rail-row-start) var(--rail-row-end);
+	background: var(--semantic-color-background-surface);
+	font: var(--semantic-typography-ui-secondary);
+}
+
+.feedback > output {
+	flex: 1;
+}
