@@ -14,25 +14,28 @@ The historian MUST start preparing chapters once the request reaches 50% of the 
 - **THEN** the historian may start, and the main request keeps the original entries until a reduction rule applies
 
 ### Requirement: Bounded attempts without a usage total
-The historian MUST check the selected model window including output and a 120-second deadline for each attempt, and make at most three attempts per run. A run repeats a shorter model list in order until it succeeds or three attempts have failed. Three consecutive failed attempts start a pause that survives restarts, including a restart during a call, and grows with further failures up to one hour. Successful chapters do not count toward the pause. There is no hourly or token total. No background call is allowed when disabled.
+The historian MUST check the selected model window including output and a 120-second deadline for each attempt, and make at most three attempts per run. A run repeats a shorter model list in order until it succeeds or three attempts have failed. There is no hourly or token total. No background call is allowed when disabled.
+
+#### Scenario: Many successful chapters
+- **WHEN** a long session produces more than twelve valid chapters within an hour
+- **THEN** no usage limit withholds the next chapter and each source range is summarized at most once
+
+#### Scenario: Disabled summarization
+- **WHEN** the historian is disabled and the conversation reaches critical pressure
+- **THEN** no historian calls occur and emergency projection remains available
+
+### Requirement: Pause after repeated failures
+Three consecutive failed attempts MUST start a pause that grows with further failures up to one hour. The failures and the pause survive restarts, including a restart during a call. Successful chapters do not count toward the pause.
 
 #### Scenario: Persistent failure
 - **WHEN** a provider fails every attempt across three handoffs and a restart
 - **THEN** each run makes at most three calls, no call starts during a pause and the Inspector shows when the pause ends
 - **AND** the main conversation continues with the emergency handoff
 
-#### Scenario: Many successful chapters
-- **WHEN** a long session produces more than twelve valid chapters within an hour
-- **THEN** no usage limit withholds the next chapter and each source range is summarized at most once
-
 #### Scenario: Hanging stream and restart
 - **WHEN** a provider ignores cancellation and the worker restarts after the deadline
 - **THEN** the main request does not wait for the background job, and the failure and pause survive the restart
 - **AND** untrustworthy saved state prevents further paid attempts
-
-#### Scenario: Disabled summarization
-- **WHEN** the historian is disabled and the conversation reaches critical pressure
-- **THEN** no historian calls occur and emergency projection remains available
 
 ### Requirement: User-ordered models
 The user MUST be able to order up to three historian models per provider in the Pi Context settings. The historian tries them in that order and calls no other model. An unreadable configuration or an invalid list turns the historian off instead of falling back to other models. Without a list it uses the session's main model.
