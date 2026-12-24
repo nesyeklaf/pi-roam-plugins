@@ -1,0 +1,101 @@
+import assert from "node:assert/strict";
+import { it } from "node:test";
+import { allow, constant, BACKGROUND_CONTEXT as ctx } from "@earendil-works/pi-roam/v1";
+import { ids } from "@earendil-works/pi-roam/v1/testing";
+import { pageStandIns } from "@earendil-works/pi-roam/v1/testing/page";
+import { Inspector, type Status } from "../own.ts";
+import type { HistorianEvent } from "../src/diagnostics.ts";
+import web, { Pane } from "../web.tsx";
+
+const event = (type: HistorianEvent["type"], data: Partial<HistorianEvent>): HistorianEvent => ({
+	type,
+	at: 0,
+	cycle: "c",
+	fromEntryId: "1",
+	toEntryId: "2",
+	modelKey: "p/m",
+	attempt: 1,
+	...data,
+});
+
+it("shows the request budget and undoes the selected cut for the bound conversation", { timeout: 15000 }, async () => {
+	const session = ids.session("session-a");
+	const conversation = ids.conversation("1");
+	const status: Status = {
+		model: "gpt-test",
+		max: 252000,
+		tokens: { total: 41000, system: 10000, user: 20000, assistant: 10000, other: 0, toolResults: 1000 },
+		samples: 3,
+		ratio: 0.28,
+		hidden: 1,
+		ids: ["1"],
+		cuts: [{ id: "one", trigger: "cold-prune", before: 85000, after: 41000, undone: false }],
+		chapters: 0,
+		bytes: 0,
+		running: false,
+		warning: "",
+		historian: {
+			candidates: 2,
+			used: 1,
+			budget: {
+				version: 1,
+				cycle: "c",
+				attempts: 3,
+				inputTokens: 900,
+				outputTokens: 80,
+				failures: 1,
+				retryAt: Date.now() + 3_600_000,
+			},
+			events: [
+				event("start", { inputTokens: 500, outputTokens: 1800 }),
+				event("failed", { errorClass: "timeout", durationMs: 2100 }),
+				event("response", { inputTokens: 400, outputTokens: 80, durationMs: 900 }),
+			],
+		},
+	};
+	let undone = "";
+	const page = await pageStandIns(
+		{
+			builtIns: ["things", "transcript", "mentions", "preferences", "harness"],
+			facets: [{ name: "roamkit.context", facet: web }],
+			serve: [
+				{
+					session,
+					serve: (host) => {
+						host.serve(
+							Inspector,
+							() => ({
+								report: async () => status,
+								undo: async (args) => {
+									undone = `${args.conversation}:${args.id}`;
+									return { ...status, cuts: [{ ...status.cuts[0], undone: true }] };
+								},
+							}),
+							{ admit: () => constant(allow({ granted: ["configure"] })) },
+						);
+					},
+				},
+			],
+		},
+		ctx,
+	);
+	try {
+		page.render(<Pane session={session} conversation={conversation} />);
+		await page.screen.findByText("gpt-test");
+		const text = document.body.textContent ?? "";
+		assert.match(text, /Calls this cycle3Budget charge900 in · 80 out/);
+		assert.match(text, /Failed runs in a row1Paused until/);
+		assert.match(text, /this worker\)2Chapters used \(this worker\)1/);
+		assert.match(text, /p\/m · Attempt 1 · 2\.1 sUsage not reported/);
+		assert.match(text, /Failed · Time limit reached/);
+		assert.match(text, /Reserved: 500 in · 1[.,]800 out/);
+		assert.match(text, /Actual: 400 in · 80 out/);
+		assert.equal(page.screen.getByRole("progressbar").getAttribute("max"), "252000");
+		await page.user.click(await page.screen.findByRole("button", { name: "Undo" }));
+		await page.screen.findByText("Restored");
+		assert.equal(undone, "1:one");
+		assert.deepEqual(page.errors, []);
+	} finally {
+		await page.close(ctx);
+	}
+});

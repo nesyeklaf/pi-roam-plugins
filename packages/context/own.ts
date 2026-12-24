@@ -1,0 +1,39 @@
+import { method, obj, Session, SessionId, str, unknown } from "@earendil-works/pi-roam/v1";
+import { ConversationKey } from "@earendil-works/pi-roam/v1/harness";
+import { contextPlugin } from "./plugin.ts";
+import type { HistorianBudget, HistorianEvent } from "./src/diagnostics.ts";
+import type { TokenBreakdown } from "./src/types.ts";
+export type Status = {
+	model: string;
+	max: number;
+	tokens: TokenBreakdown;
+	ratio: number;
+	samples: number;
+	chapters: number;
+	bytes: number;
+	hidden: number;
+	ids: string[];
+	cuts: { id: string; before: number; after: number; trigger: string; undone: boolean }[];
+	running: boolean;
+	warning: string;
+	/** Sanitized metadata only: no prompts, answers or provider errors. */
+	historian?: {
+		events: readonly HistorianEvent[];
+		budget: HistorianBudget;
+		/** Counts of the current worker. */
+		candidates: number;
+		used: number;
+	};
+};
+export const Inspector = contextPlugin.remote("inspector", {
+	version: 1,
+	params: { session: SessionId },
+	hostAddress: ({ session }) => Session({ session }),
+	admission: obj({}),
+	state: {},
+	methods: {
+		report: method(obj({ conversation: ConversationKey }), unknown()),
+		undo: method(obj({ conversation: ConversationKey, id: str({ min: 1, max: 64 }) }), unknown()),
+	},
+	ticks: { configure: { gives: ["report", "undo"] } },
+});

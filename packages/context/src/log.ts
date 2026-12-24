@@ -1,0 +1,158 @@
+import type { Context, JsonValue } from "@earendil-works/pi-roam/v1";
+import type {
+	ContextView,
+	Conversation,
+	ConversationId,
+	Cursor,
+	EntryRecord,
+	Message,
+	Tx,
+} from "@earendil-works/pi-roam/v1/worker";
+import { extractNestedCalls } from "./read.ts";
+import { foldNotebook } from "./tools.ts";
+import type { ChapterCard, CutRecord, LogEntry, NotebookRecord, ToolCallRef, UndoRecord } from "./types.ts";
+import { PI_CONTEXT_SCHEMA_VERSION as VERSION } from "./types.ts";
+
+// Only bookkeeping is appended. No model contribution, edit or native head marker.
+type Data = { cut: CutRecord; chapter: ChapterCard; notebook: NotebookRecord; undo: UndoRecord };
+const prefix = "roamkit.context.";
+export function append<K extends keyof Data>(tx: Tx, id: ConversationId, key: K, data: Data[K]) {
+	return tx.appendEntry(id, { kind: prefix + key, data: data as unknown as JsonValue });
+}
+export function artifacts(rows: readonly EntryRecord[], head = 0) {
+	function records<K extends keyof Data>(key: K) {
+		return rows.flatMap((row) => {
+			if (row.kind !== prefix + key || row.id <= head) return [];
+			const item = row.data as unknown as Data[K];
+			return item?.version === VERSION ? [item] : [];
+		});
+	}
+	return {
+		cuts: records("cut"),
+		chapters: records("chapter"),
+		undone: new Set(records("undo").map((u) => u.undoneCutId)),
+		notebook: foldNotebook(records("notebook")),
+	};
+}
+const isNotebook = (row: EntryRecord) =>
+	row.kind === `${prefix}notebook` && foldNotebook([row.data as unknown as NotebookRecord]).updatedAt !== null;
+/** A native compaction leaves the notebook behind its head marker; `reset` and handoff start at themselves. */
+const lostNotebook = (marker: EntryRecord | undefined) => marker?.head !== undefined && marker.head !== marker.id;
+/**
+ * `conv.context()` with the notebook carried across native compaction. Use it wherever the notebook is read.
+ * The newest record since the last reset is appended again after the compaction, as an ordinary v2 record, so 0.1
+ * reads it too. Without one an empty record is appended, so history is scanned once per compaction.
+ */
+export async function contextWithNotebook(conv: Conversation, ctx: Context): Promise<ContextView> {
+	const view = await conv.context(ctx);
+	const head = view.head;
+	if (!head || !lostNotebook(head) || view.entries.some((row) => row.id > head.id && isNotebook(row))) return view;
+	// One transaction: a reset cannot land between the scan and the append and leak the old notebook past it.
+	await conv.commit(async (tx) => {
+		const marker = await tx.latestHeadMarker(conv.id);
+		if (!marker || !lostNotebook(marker)) return;
+		let cursor: Cursor | undefined;
+		let found: NotebookRecord | undefined;
+		do {
+			const page = await tx.scanEntries({ conversationId: conv.id, order: "descending" }, 128, cursor);
+			const row = page.items.find((row) => row.head === row.id || isNotebook(row));
+			if (row) {
+				if (isNotebook(row)) {
+					if (row.id > marker.id) return;
+					found = row.data as unknown as NotebookRecord;
+				}
+				break;
+			}
+			cursor = page.next;
+		} while (cursor);
+		await append(tx, conv.id, "notebook", found ?? { version: VERSION, timestamp: 0, content: "" });
+	}, ctx);
+	return conv.context(ctx);
+}
+function entry(id: string, m: Message, calls: Map<string, ToolCallRef>): LogEntry {
+	const blocks = typeof m.content === "string" ? [{ type: "text" as const, text: m.content }] : m.content;
+	const base = {
+		id,
+		parentId: null,
+		timestamp: m.timestamp,
+		text: blocks.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("\n"),
+		imageCount: blocks.filter((b) => b.type === "image").length,
+	};
+	if (m.role === "assistant") {
+		const toolCalls = m.content.flatMap((b) =>
+			b.type === "toolCall" ? [{ toolCallId: b.id, toolName: b.name, args: b.arguments }] : [],
+		);
+		for (const call of toolCalls) calls.set(call.toolCallId, call);
+		return { ...base, kind: "assistant", toolCalls };
+	}
+	if (m.role === "toolResult") {
+		const { toolCallId, toolName, isError } = m;
+		return {
+			...base,
+			kind: "tool-result",
+			toolCallId,
+			toolName,
+			isError,
+			args: calls.get(toolCallId)?.args ?? {},
+			nestedCalls: extractNestedCalls(m),
+		};
+	}
+	return { ...base, kind: m.role };
+}
+const idOf = (row: EntryRecord, i: number) => (i === 0 ? String(row.id) : `${row.id}.${i}`);
+const key = (m: Message) =>
+	`${m.role}:${m.timestamp}:${m.role === "toolResult" ? m.toolCallId : m.role === "assistant" ? (m.responseId ?? "") : ""}`;
+// Durable can reorder parallel results and move the baseline system message. Match
+// contributions, not raw array offsets. Native summaries/resets always stay in place.
+export function bind(view: ContextView, messages: readonly Message[]) {
+	const ids = new Map<string, (string | null)[]>();
+	view.entries.forEach((row, n) => {
+		view.contributions[n].forEach((m, i) => {
+			if (m.role === "system") return;
+			const k = key(m);
+			const queue = ids.get(k) ?? [];
+			queue.push(row.head === undefined ? idOf(row, i) : null);
+			ids.set(k, queue);
+		});
+	});
+	const calls = new Map<string, ToolCallRef>();
+	const entries: LogEntry[] = [];
+	let overheadChars = 0;
+	const order = messages.map((m) => {
+		if (m.role === "system") {
+			overheadChars += JSON.stringify(m).length;
+			return null;
+		}
+		const id = ids.get(key(m))?.shift();
+		if (id === undefined && m.role === "toolResult" && m.isError) {
+			overheadChars += JSON.stringify(m.content).length;
+			return null;
+		}
+		if (id === undefined) throw new Error("Unmatched request message; keeping the native request.");
+		if (id === null) overheadChars += JSON.stringify(m.content).length;
+		else entries.push(entry(id, m, calls));
+		return id;
+	});
+	return { entries, order, overheadChars };
+}
+// Raw history is loaded only for explicit tools, never in the request hot path.
+export async function history(conv: Conversation, ctx: Context) {
+	let cursor: Cursor | undefined;
+	const log: LogEntry[] = [];
+	const calls = new Map<string, ToolCallRef>();
+	do {
+		const page = await conv.entries({ order: "ascending" }, 128, cursor, ctx);
+		for (const row of page.items)
+			row.model?.forEach((m, i) => {
+				if (
+					m.role === "system" ||
+					row.head !== undefined ||
+					(m.role === "assistant" && ["error", "aborted", "deferred"].includes(m.stopReason))
+				)
+					return;
+				log.push(entry(idOf(row, i), m, calls));
+			});
+		cursor = page.next;
+	} while (cursor);
+	return log;
+}

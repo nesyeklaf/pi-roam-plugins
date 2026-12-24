@@ -1,0 +1,341 @@
+import { defineFacet, Translations } from "@earendil-works/pi-roam/v1";
+import type { ConversationKey } from "@earendil-works/pi-roam/v1/harness";
+import {
+	type Access,
+	CheckRow,
+	ErrorLine,
+	HistoryIcon,
+	NotAvailable,
+	plugin,
+	useAction,
+	useHeld,
+	useMessages,
+} from "@earendil-works/pi-roam/v1/web";
+import { switchesPage } from "@earendil-works/pi-roam/v1/web/harness";
+import { SessionParts, type SidePartProps, sidePart } from "@earendil-works/pi-roam/v1/web/transcript";
+import { useEffect, useState } from "react";
+import { ContextTools, SWITCHES } from "./contract.ts";
+import { Inspector, type Status } from "./own.ts";
+import css from "./pane.module.css";
+import { contextPlugin } from "./plugin.ts";
+
+const messages = contextPlugin.messages({
+	en: {
+		title: "Pi Context",
+		note: "Recover shortened tool outputs and keep notes for the current conversation. These switches control the tools, not automatic context management.",
+		hidden: "No Pi Context tools here or below.",
+		search: "Search raw history",
+		read: "Read original entries",
+		notebook: "Read and write notebook",
+		inspect: "Inspect context",
+		undo: "Undo",
+		refresh: "Refresh",
+		usage: "Estimated tokens",
+		hiddenIds: "Hidden entries · last 50 IDs",
+		cuts: "Cuts",
+		system: "System",
+		user: "User",
+		assistant: "Assistant",
+		toolResults: "Tools",
+		other: "Other",
+		chapters: "Chapters",
+		samples: "Samples",
+		restored: "Restored",
+		waiting: "Budget available after the next model request.",
+		loading: "Loading…",
+		editor: "Editor access required.",
+		historian: "Historian",
+		attempts: "Calls this cycle",
+		charged: "Budget charge",
+		chargedNote: "Actual usage; the reservation where none was reported.",
+		failures: "Failed runs in a row",
+		retryAt: "Paused until",
+		candidates: "Chapter candidates (this worker)",
+		used: "Chapters used (this worker)",
+		events: "Recent historian events",
+		attempt: "Attempt",
+		reserved: "Reserved",
+		actual: "Actual",
+		estimated: "Estimated",
+		unreported: "Usage not reported",
+		input: "in",
+		output: "out",
+		event_skipped: "Model skipped",
+		"event_budget-exhausted": "Budget exhausted",
+		event_start: "Call started",
+		event_response: "Response received",
+		event_failed: "Failed",
+		event_delivered: "Delivered, save unconfirmed",
+		event_committed: "Chapter saved",
+		event_discarded: "Chapter discarded",
+		error_timeout: "Time limit reached",
+		error_aborted: "Aborted",
+		error_auth: "Sign-in or permission",
+		"error_rate-limit": "Rate limit",
+		error_overflow: "Request too large",
+		error_provider: "Provider error",
+		error_truncated: "Answer cut off",
+		error_validation: "Unusable answer",
+		error_storage: "Save failed",
+	},
+	de: {
+		title: "Pi Context",
+		note: "Gekürzte Tool-Ausgaben nachlesen und Notizen zum Gespräch führen. Diese Schalter steuern die Tools, nicht die automatische Kontextverwaltung.",
+		hidden: "Hier und darunter sind die Pi-Context-Tools deaktiviert.",
+		search: "Verlauf durchsuchen",
+		read: "Originaleinträge lesen",
+		notebook: "Notizbuch lesen und schreiben",
+		inspect: "Kontext prüfen",
+		undo: "Rückgängig",
+		refresh: "Aktualisieren",
+		usage: "Geschätzte Tokens",
+		hiddenIds: "Ausgeblendete Einträge · letzte 50 IDs",
+		cuts: "Kürzungen",
+		system: "System",
+		user: "Nutzer",
+		assistant: "Assistent",
+		toolResults: "Tools",
+		other: "Sonstige",
+		chapters: "Kapitel",
+		samples: "Messungen",
+		restored: "Wiederhergestellt",
+		waiting: "Budget nach der nächsten Modellanfrage verfügbar.",
+		loading: "Lädt…",
+		editor: "Editor-Rechte erforderlich.",
+		historian: "Historian",
+		attempts: "Aufrufe in diesem Zyklus",
+		charged: "Auf das Budget angerechnet",
+		chargedNote: "Tatsächlicher Verbrauch; ohne Rückmeldung die Reservierung.",
+		failures: "Fehlläufe in Folge",
+		retryAt: "Pausiert bis",
+		candidates: "Kapitelkandidaten (dieser Worker)",
+		used: "Genutzte Kapitel (dieser Worker)",
+		events: "Letzte Historian-Ereignisse",
+		attempt: "Versuch",
+		reserved: "Reserviert",
+		actual: "Tatsächlich",
+		estimated: "Geschätzt",
+		unreported: "Verbrauch nicht gemeldet",
+		input: "Eingabe",
+		output: "Ausgabe",
+		event_skipped: "Modell übersprungen",
+		"event_budget-exhausted": "Budget ausgeschöpft",
+		event_start: "Aufruf gestartet",
+		event_response: "Antwort erhalten",
+		event_failed: "Fehlgeschlagen",
+		event_delivered: "Übergeben, Speicherung unbestätigt",
+		event_committed: "Kapitel gespeichert",
+		event_discarded: "Kapitel verworfen",
+		error_timeout: "Zeitlimit erreicht",
+		error_aborted: "Abgebrochen",
+		error_auth: "Anmeldung oder Berechtigung",
+		"error_rate-limit": "Ratenlimit",
+		error_overflow: "Anfrage zu groß",
+		error_provider: "Anbieterfehler",
+		error_truncated: "Antwort abgeschnitten",
+		error_validation: "Antwort unbrauchbar",
+		error_storage: "Speichern fehlgeschlagen",
+	},
+});
+const token = plugin("roamkit.context").sidePart<undefined>("panel");
+const none = [] as const;
+export function Pane({ session, conversation }: Pick<SidePartProps<undefined>, "session" | "conversation">) {
+	const hold = useHeld(Inspector, { session }, none);
+	const { t } = useMessages(messages);
+	if (hold.kind === "loading") return <p>{t("loading")}</p>;
+	if (hold.kind === "unavailable") return <NotAvailable />;
+	if (hold.kind === "failed") return <ErrorLine text={hold.error} />;
+	const api = hold.held.can.configure;
+	return api ? (
+		<Report key={`${session}-${conversation}`} api={api} conversation={conversation} />
+	) : (
+		<p>{t("editor")}</p>
+	);
+}
+function Historian({ historian }: { historian: NonNullable<Status["historian"]> }) {
+	const { t } = useMessages(messages);
+	const { budget, events, candidates, used } = historian;
+	const n = (v: number) => v.toLocaleString();
+	const tokens = (input?: number, output?: number) =>
+		[input !== undefined && `${n(input)} ${t("input")}`, output !== undefined && `${n(output)} ${t("output")}`]
+			.filter(Boolean)
+			.join(" · ");
+	// A start holds the reservation; a finished call holds only what the provider reported.
+	const usage = ({ type, inputTokens, outputTokens }: (typeof events)[number]) => {
+		const count = tokens(inputTokens, outputTokens);
+		if (type === "start") return count && `${t("reserved")}: ${count}`;
+		if (type === "skipped" || type === "budget-exhausted") return count && `${t("estimated")}: ${count}`;
+		if (count) return `${t("actual")}: ${count}`;
+		// Storage failures carry no duration: they are not a provider call.
+		return type === "response" || type === "failed" ? t("unreported") : "";
+	};
+	const rows: [string, string][] = [
+		[t("attempts"), n(budget.attempts)],
+		[t("charged"), tokens(budget.inputTokens, budget.outputTokens)],
+		[t("failures"), n(budget.failures)],
+		...(budget.retryAt > Date.now()
+			? [[t("retryAt"), new Date(budget.retryAt).toLocaleTimeString()] as [string, string]]
+			: []),
+		[t("candidates"), n(candidates)],
+		[t("used"), n(used)],
+	];
+	return (
+		<section>
+			<strong>{t("historian")}</strong>
+			{rows.map(([label, value]) => (
+				<div key={label}>
+					<span>{label}</span>
+					<b>{value}</b>
+				</div>
+			))}
+			<small>{t("chargedNote")}</small>
+			<details>
+				<summary>
+					{t("events")} ({events.length})
+				</summary>
+				<ul>
+					{events.toReversed().map((event) => (
+						<li key={[event.at, event.type, event.fromEntryId, event.modelKey, event.attempt].join("|")}>
+							<b>
+								{t(`event_${event.type}`)}
+								{event.errorClass && ` · ${t(`error_${event.errorClass}`)}`}
+							</b>
+							<small>
+								{[
+									new Date(event.at).toLocaleTimeString(),
+									event.modelKey,
+									event.attempt && `${t("attempt")} ${event.attempt}`,
+									event.durationMs !== undefined && `${(event.durationMs / 1000).toFixed(1)} s`,
+								]
+									.filter(Boolean)
+									.join(" · ")}
+							</small>
+							<small>{usage(event)}</small>
+						</li>
+					))}
+				</ul>
+			</details>
+		</section>
+	);
+}
+function Report({ api, conversation }: { api: Access<typeof Inspector, "configure">; conversation: ConversationKey }) {
+	const { t } = useMessages(messages);
+	const { overlap, run, pending, error } = useAction(api);
+	const [data, set] = useState<Status>();
+	const [revision, refresh] = useState(0);
+	useEffect(() => {
+		let alive = true;
+		void revision;
+		void overlap((ctx) => api.report({ conversation }, ctx)).then((r) => {
+			if (alive && r.kind === "done") set(r.value as Status);
+		});
+		return () => {
+			alive = false;
+		};
+	}, [api, conversation, revision, overlap]);
+	const undo = async (id: string) => {
+		const r = await run((ctx) => api.undo({ conversation, id }, ctx));
+		if (r.kind === "done") set(r.value as Status);
+	};
+	const n = (v: number) => v.toLocaleString();
+	return (
+		<div className={css.pane}>
+			<header>
+				<strong>{data?.model || t("title")}</strong>
+				<button type="button" disabled={pending} onClick={() => refresh((r) => r + 1)}>
+					{t("refresh")}
+				</button>
+			</header>
+			{error && <ErrorLine text={error} />}
+			{data && (
+				<>
+					<section>
+						<small>{t("usage")}</small>
+						<div className={css.total}>
+							{n(data.tokens.total)}
+							{data.max > 0 && ` / ${n(data.max)}`}
+						</div>
+						{data.max > 0 ? (
+							<progress aria-label={t("usage")} value={data.tokens.total} max={data.max} />
+						) : (
+							<small>{t("waiting")}</small>
+						)}
+						{(["system", "user", "assistant", "toolResults", "other"] as const).map((k) => (
+							<div key={k}>
+								<span>{t(k)}</span>
+								<b>{n(data.tokens[k])}</b>
+							</div>
+						))}
+					</section>
+					<section>
+						<div>
+							{t("samples")}
+							<b>
+								{data.samples} · {data.ratio.toFixed(3)} tok/char
+							</b>
+						</div>
+						<div>
+							{t("chapters")}
+							<b>
+								{data.chapters}
+								{data.running ? " …" : ""}
+							</b>
+						</div>
+						<div>
+							{t("notebook")}
+							<b>{data.bytes} B</b>
+						</div>
+						{data.warning && <p>{data.warning}</p>}
+					</section>
+					{data.historian && <Historian historian={data.historian} />}
+					<section>
+						<strong>
+							{t("cuts")} · {data.cuts.length}
+						</strong>
+						{data.cuts.toReversed().map((c) => (
+							<div key={c.id}>
+								<span title={c.id}>
+									{c.trigger}
+									<br />
+									{n(c.before)} → {n(c.after)}
+								</span>
+								{c.undone ? (
+									<small>{t("restored")}</small>
+								) : (
+									<button type="button" disabled={pending} onClick={() => void undo(c.id)}>
+										{t("undo")}
+									</button>
+								)}
+							</div>
+						))}
+					</section>
+					<details>
+						<summary>
+							{t("hiddenIds")} ({data.hidden})
+						</summary>
+						<code>{data.ids.join(", ")}</code>
+					</details>
+				</>
+			)}
+		</div>
+	);
+}
+export default defineFacet((_host, self) => {
+	self.contribute(Translations, messages.translations);
+	const title = messages.message("title");
+	self.contribute(SessionParts, [sidePart({ token, title, icon: HistoryIcon, component: Pane })]);
+	switchesPage(self, ContextTools, {
+		title,
+		icon: HistoryIcon,
+		makeRow: CheckRow,
+		note: messages.message("note"),
+		hiddenLine: messages.message("hidden"),
+		switches: SWITCHES,
+		labels: {
+			history_read: { label: messages.message("read") },
+			history_search: { label: messages.message("search") },
+			notebook: { label: messages.message("notebook") },
+			inspect: { label: messages.message("inspect") },
+		},
+	});
+});
