@@ -95,24 +95,18 @@ it(
 				),
 				1,
 			);
-			// Replace the prompt just as a user would with Select All and a new first character.
-			await browser.call("Input.dispatchKeyEvent", {
-				type: "keyDown",
-				key: "a",
-				code: "KeyA",
-				modifiers: 2,
-				windowsVirtualKeyCode: 65,
-				commands: ["SelectAll"],
-			});
-			await browser.call("Input.dispatchKeyEvent", {
-				type: "keyUp",
-				key: "a",
-				code: "KeyA",
-				modifiers: 2,
-				windowsVirtualKeyCode: 65,
-			});
-			await browser.call("Input.insertText", { text: "/revise-ex" });
-			await browser.wait(`document.querySelector('[data-suggestion="revise-example"]')`);
+			// Target the contenteditable directly: platform Select All shortcuts can select
+			// the entire page during the transition from the ordinary composer.
+			await browser.settled(editing);
+			await browser.evaluate(
+				`(() => { const editor=${field}; editor.focus(); window.getSelection().selectAllChildren(editor); })()`,
+			);
+			await browser.call("Input.insertText", { text: "/" });
+			assert.equal(await browser.evaluate(`${field}.textContent`), "/");
+			const choice = `document.querySelector('[data-suggestion="revise-example"]')`;
+			await browser.wait(choice);
+			await browser.call("Input.insertText", { text: "revise-ex" });
+			await browser.wait(`${field}?.textContent === '/revise-ex' && ${choice}`);
 			await browser.enter();
 			await browser.wait(`${field}?.textContent.startsWith('/revise-example')`);
 			await browser.call("Input.insertText", { text: " @pi" });
