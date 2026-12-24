@@ -63,3 +63,26 @@
 .pane li small {
 	display: block;
 }
+.pane textarea {
+	box-sizing: border-box;
+	width: 100%;
+	min-height: 3em;
+	resize: vertical;
+	font: inherit;
+	color: inherit;
+	background: transparent;
+	border: 1px solid var(--semantic-color-border-secondary);
+	border-radius: 7px;
+	padding: 6px 9px;
+}
+.block {
+	display: block;
+}
+.rule {
+	white-space: pre-wrap;
+}
+.actions {
+	display: flex;
+	gap: 8px;
+	padding-top: 4px;
+}

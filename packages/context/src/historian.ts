@@ -26,7 +26,17 @@ import {
 import { estimateTokens } from "./policy.ts";
 import { findProtectedEntryIds } from "./prune.ts";
 import { collectFileActivity, type FileActivity } from "./read.ts";
-import type { ChapterCard, ContextConfig, HandoffCut, LogEntry, TokenCalibration, WorkStep } from "./types.ts";
+import { stepState } from "./steps.ts";
+import type {
+	ChapterCard,
+	ContextConfig,
+	HandoffCut,
+	LogEntry,
+	ReplacementCut,
+	StepMarkRecord,
+	TokenCalibration,
+	WorkStep,
+} from "./types.ts";
 import { PI_CONTEXT_SCHEMA_VERSION, PI_CONTEXT_TOOLS } from "./types.ts";
 
 const LEVELS: readonly ThinkingLevel[] = ["minimal", "low", "medium", "high", "xhigh"];
@@ -95,6 +105,8 @@ export interface HandoffInput extends Omit<ChunkInput, "protectedTailIds" | "flu
 	readonly cwd?: string | undefined;
 	/** The working budget. A handoff for a small one is smaller, see `fitToBudget`. */
 	readonly maxContext?: number;
+	/** What the model and the user marked: a later mark changes which steps the index calls open. */
+	readonly marks?: readonly StepMarkRecord[];
 }
 
 export type ModelInput = Pick<HistorianRun, "sessionModel" | "availableModels" | "config">;
@@ -626,32 +638,18 @@ export function fitToBudget(config: ContextConfig, maxContext = Number.POSITIVE_
 		tailTokens: cap(config.tailTokens, 4),
 		pinnedUserTokens: cap(config.pinnedUserTokens, 8),
 		chapterBudgetTokens: cap(config.chapterBudgetTokens, 8),
+		chapterIndexTokens: cap(config.chapterIndexTokens, 32),
 	};
 }
 
 /** What is known about entries that nothing in the handoff summarizes, so the model can tell whether they matter. */
-function gapLabel(
-	entries: readonly LogEntry[],
-	{ from, to }: { from: number; to: number },
-	cards: readonly ChapterCard[],
-	cwd?: string,
-): string {
+function gapLabel(entries: readonly LogEntry[], { from, to }: { from: number; to: number }, cwd?: string): string {
 	const range = entries.slice(from, to + 1);
 	const user = range.find((entry) => entry.kind === "user" && entry.text.trim());
 	const reply = range.findLast((entry) => entry.kind === "assistant" && entry.text.trim());
-	// Only chapters the handoff leaves out can overlap a gap. Their open steps come first.
-	const steps = chapterSpans(entries, cards)
-		.filter((span) => span.from <= to && span.to >= from)
-		.flatMap((span) => span.card.steps ?? [])
-		.sort((a, b) => Number(a.state === "completed") - Number(b.state === "completed"));
 	const { modifiedFiles, readFiles } = collectFileActivity(range, cwd);
 	const files = [...new Set([...modifiedFiles, ...readFiles])];
 	const known = [
-		steps.length &&
-			`steps ${steps
-				.slice(0, 3)
-				.map((step) => `"${oneLine(step.title)}" (${step.state})`)
-				.join(", ")}`,
 		user && `user "${oneLine(user.text)}"`,
 		reply && `reply "${oneLine(reply.text)}"`,
 		files.length && `files ${files.slice(0, 5).join(", ")}${files.length > 5 ? ` and ${files.length - 5} more` : ""}`,
@@ -663,17 +661,199 @@ function gapLabel(
 function gapLines(
 	entries: readonly LogEntry[],
 	gaps: readonly { from: number; to: number }[],
-	cards: readonly ChapterCard[],
 	max: number,
 	cwd?: string,
 ): string[] {
 	// More gaps than `max` are merged, oldest first, so that no range goes unnamed.
 	const older = gaps.length > max ? gaps.slice(0, gaps.length - max + 1) : [];
-	const lines = gaps.slice(older.length).map((gap) => gapLabel(entries, gap, cards, cwd));
+	const lines = gaps.slice(older.length).map((gap) => gapLabel(entries, gap, cwd));
 	const [first, last] = [older[0], older.at(-1)];
 	if (!first || !last) return lines;
-	const merged = gapLabel(entries, { from: first.from, to: last.to }, cards, cwd);
+	const merged = gapLabel(entries, { from: first.from, to: last.to }, cwd);
 	return [`${merged} (${older.length} older gaps and what lies between them)`, ...lines];
+}
+
+const section = (title: string, lines: readonly string[]): string =>
+	lines.length ? [`## ${title}`, ...lines].join("\n") : "";
+const rangeOf = (card: ChapterCard): string => `${card.fromEntryId} to ${card.toEntryId}`;
+const chapterSection = (card: ChapterCard): string =>
+	section(`Chapter ${rangeOf(card)} (summary by ${card.modelKey}, not verbatim)`, [card.text]);
+const INDEX_TITLE = `Archived chapters, topic only. ${PI_CONTEXT_TOOLS.READ} returns a chapter by its ID; read it before you act on its topic, and ask the user if that leaves it unclear.`;
+
+/** Open titles the line for merged chapters names before it only counts them. */
+const MAX_MERGED_OPEN = 10;
+
+type IsOpen = (step: WorkStep) => boolean;
+
+/** Open as the handoff or replacement sees it now: a later mark can have closed or reopened what a chapter reported. */
+function openSteps(
+	entries: readonly LogEntry[],
+	cards: readonly ChapterCard[],
+	marks: readonly StepMarkRecord[],
+): IsOpen {
+	const { done } = stepState(entries, cards, marks);
+	return (step) => {
+		const [from, to] = [indexOfId(entries, step.fromEntryId), indexOfId(entries, step.toEntryId)];
+		if (from < 0 || to < from) return step.state === "open";
+		for (let i = from; i <= to; i++) if (!done.has(i)) return true;
+		return false;
+	};
+}
+
+/** Every open step, marked, then finished ones up to three titles in all. */
+function topicOf(card: ChapterCard, isOpen: IsOpen): string {
+	const steps = card.steps ?? [];
+	if (!steps.length) return oneLine(card.text.split("\n").find((line) => line.trim()) ?? "");
+	const open = steps.filter(isOpen).map((step) => `${oneLine(step.title)} (open)`);
+	const rest = steps.filter((step) => !isOpen(step)).map((step) => oneLine(step.title));
+	const named = rest.slice(0, Math.max(0, 3 - open.length));
+	const more = rest.length - named.length;
+	return [...open, ...named, ...(more ? [`${more} more finished`] : [])].join("; ");
+}
+
+/**
+ * The newest chapters that fit the chapter budget stay whole. Each older one gets an index line; past the index limit
+ * the oldest merge into one line, and theirs are empty. Chapters are never summarized again.
+ */
+function archiveChapters(
+	entries: readonly LogEntry[],
+	cards: readonly ChapterCard[],
+	config: ContextConfig,
+	cal: TokenCalibration,
+	isOpen: IsOpen,
+	/** Characters that come with each line where it is shown. */
+	wrapper = 0,
+	/** Chapters that stand for work not known to be finished. */
+	released: ReadonlySet<string> = new Set(),
+): Map<string, { readonly full: boolean; readonly line: string }> {
+	const spans = chapterSpans(entries, cards);
+	let [first, left] = [spans.length, config.chapterBudgetTokens];
+	while (first > 0 && (spans[first - 1]?.card.tokens ?? 0) <= left) left -= spans[--first]?.card.tokens ?? 0;
+	const older = spans.slice(0, first);
+	const lines = older.map(({ card }) => `- ${card.id}, entries ${rangeOf(card)}: ${topicOf(card, isOpen)}`);
+	const mergedLine = (count: number): string => {
+		const merged = older.slice(0, count);
+		const last = entries[Math.max(...merged.map((span) => span.to))];
+		const unsure = merged.some(({ card }) => released.has(card.id)) ? ", some work not known to be finished" : "";
+		// Newest first: what was open last is the likeliest to be picked up again.
+		const open = [
+			...new Set(merged.toReversed().flatMap(({ card }) => (card.steps ?? []).filter(isOpen).map((s) => s.title))),
+		];
+		const named = open.slice(0, MAX_MERGED_OPEN).map(oneLine).join("; ");
+		const more = open.length > MAX_MERGED_OPEN ? ` and ${open.length - MAX_MERGED_OPEN} more` : "";
+		return `- entries ${older[0]?.card.fromEntryId} to ${last?.id}: ${count} older chapters, not listed${unsure}; ${PI_CONTEXT_TOOLS.SEARCH} finds their text.${open.length ? ` Open steps there: ${named}${more}.` : ""}`;
+	};
+	let [merged, range] = [0, ""];
+	const tooLong = () => {
+		const listed = [range, ...lines.slice(merged)].filter(Boolean);
+		return estimateTokens(listed.join("\n").length + wrapper * listed.length, cal) > config.chapterIndexTokens;
+	};
+	while (merged < older.length && tooLong()) range = mergedLine(++merged);
+	return new Map(
+		spans.map(({ card }, i) => {
+			const line = i >= first ? "" : i >= merged ? (lines[i] ?? "") : i === 0 ? range : "";
+			return [card.id, { full: i >= first, line }];
+		}),
+	);
+}
+
+const STEP_TAG = "[pi-context step]";
+
+/**
+ * The text that stands for the entries each replacement hides, keyed by the first of them. A chapter appears once; older
+ * ones leave for the index like in a handoff. Without a chapter, a release keeps labelled excerpts of the originals.
+ */
+export function renderReplacements(
+	input: Pick<HandoffInput, "entries" | "chapters" | "marks" | "cal" | "cwd" | "maxContext" | "config">,
+	hidden: ReadonlyMap<ReplacementCut, readonly number[]>,
+): Map<string, { readonly cut: ReplacementCut; readonly text: string }> {
+	const { entries, cal, cwd, maxContext = Number.POSITIVE_INFINITY } = input;
+	const config = fitToBudget(input.config, maxContext);
+	const share = Math.min(1, maxContext / FULL_BUDGET);
+	const chars = Math.max(300, Math.floor(600 * share));
+	const spans = chapterSpans(entries, input.chapters);
+	const used = new Set([...hidden.keys()].flatMap((cut) => cut.chapterIds));
+	const cards = spans.map((span) => span.card).filter((card) => used.has(card.id));
+	const released = new Set(
+		[...hidden.keys()].flatMap((cut) => (cut.trigger === "step-release" ? cut.chapterIds : [])),
+	);
+	const isOpen = openSteps(entries, input.chapters, input.marks ?? []);
+	const archive = archiveChapters(entries, cards, config, cal, isOpen, STEP_TAG.length + 1, released);
+	const shown = new Set<string>();
+	// Fixed wording is said once: it would otherwise grow with every replacement.
+	const said = new Set<string>();
+	const once = (key: string) => !said.has(key) && Boolean(said.add(key));
+	const texts = new Map<string, { cut: ReplacementCut; text: string }>();
+	for (const [cut, own] of [...hidden].sort((a, b) => (a[1][0] ?? 0) - (b[1][0] ?? 0))) {
+		const [from, to] = [indexOfId(entries, cut.fromEntryId), indexOfId(entries, cut.toEntryId)];
+		const mine = spans.filter((span) => cut.chapterIds.includes(span.card.id));
+		const index: string[] = [];
+		const full: string[] = [];
+		for (const { card } of mine) {
+			const place = archive.get(card.id);
+			if (!place) continue;
+			if (shown.has(card.id)) {
+				if (place.full || place.line) full.push(`The chapter on entries ${rangeOf(card)} above covers these too.`);
+				continue;
+			}
+			shown.add(card.id);
+			if (place.full) full.push(chapterSection(card));
+			else if (place.line) index.push(place.line);
+		}
+		const wider = mine.some((span) => span.from < from || span.to > to) && (index.length || full.length);
+		if (wider && once("wider"))
+			full.push("Where a chapter covers more than the entries replaced, the originals still shown count.");
+		// The hidden entries no chapter covers, and their runs.
+		const bare: LogEntry[] = [];
+		const gaps: { from: number; to: number }[] = [];
+		let open = false;
+		for (const i of own) {
+			const entry = entries[i];
+			if (!entry || mine.some((span) => i >= span.from && i <= span.to)) open = false;
+			else {
+				const last = gaps.at(-1);
+				if (open && last) last.to = i;
+				else gaps.push({ from: i, to: i });
+				open = true;
+				bare.push(entry);
+			}
+		}
+		// Judged up to what the cut saw, so that a later success does not rewrite the text.
+		const seen = () => entries.slice(0, indexOfId(entries, cut.snapshotEntryId) + 1 || entries.length);
+		const unresolved = bare.some((entry) => entry.isError)
+			? findProtectedEntryIds(seen(), { tailTokens: 0, tailTurns: 0 }, cal, cwd)
+			: new Set<string>();
+		const rest = [
+			section("Notebook", cut.notebook ? [cut.notebook] : []),
+			...full,
+			section("Not summarized here, by entryId", gapLines(entries, gaps, 5, cwd)),
+			section(
+				"Latest assistant messages among them, excerpts",
+				excerpts(bare, (entry) => entry.kind === "assistant", chars),
+			),
+			section(
+				"Tool errors not seen resolved, excerpts",
+				excerpts(bare, (entry) => entry.isError === true && unresolved.has(entry.id), chars),
+			),
+		].filter(Boolean);
+		const id = entries[own[0] ?? -1]?.id;
+		const lines = !index.length ? "" : once("index") ? section(INDEX_TITLE, index) : index.join("\n");
+		// Nothing left to say: the merged index line of an earlier replacement covers it.
+		if (!id || (!lines && !rest.length)) continue;
+		const range = `Entries ${cut.fromEntryId} to ${cut.toEntryId}`;
+		const originals = `User messages stay. ${PI_CONTEXT_TOOLS.READ} returns the originals.`;
+		let label: string;
+		if (cut.trigger === "step-release")
+			label = once("release")
+				? ` ${range}: this work is not known to be finished and left the view at the context limit. Read it before you rely on it; if that leaves it unclear, ask the user. ${originals}`
+				: ` ${range}, not known to be finished.`;
+		else if (once("replace")) label = ` ${range}: finished work left this view. ${originals}`;
+		// An index line names its own entries.
+		else label = rest.length ? ` ${range}, finished.` : "";
+		const body = [lines, ...rest].filter(Boolean).join("\n\n");
+		texts.set(id, { cut, text: `${STEP_TAG}${label}${label ? "\n\n" : "\n"}${body}` });
+	}
+	return texts;
 }
 
 /** Reads only raw entries and stored artifacts, so the same input always gives the same text. */
@@ -708,16 +888,14 @@ export function renderHandoffBlock(input: HandoffInput & { readonly cut: Handoff
 	const unpinned = users.filter((user) => !pinned.includes(user));
 	const spans = chapterSpans(entries, chapters).filter((span) => cut.chapterIds.includes(span.card.id));
 	const cards = spans.map((span) => span.card);
-	const shownCards = fitBudget(cards.toReversed(), config.chapterBudgetTokens, (card) => card.tokens);
-	const range = (card: ChapterCard) => `${card.fromEntryId} to ${card.toEntryId}`;
-	// A chapter that is left out covers nothing.
-	const uncovered = uncoveredRanges(entries, shownCards, archived.length);
-	const gaps = gapLines(entries, uncovered, cards, Math.max(3, Math.ceil(20 * share)), cwd);
+	const archive = archiveChapters(entries, cards, config, cal, openSteps(entries, chapters, input.marks ?? []));
+	// Every chapter accounts for its range, whole or by its index line.
+	const uncovered = uncoveredRanges(entries, cards, archived.length);
+	const gaps = gapLines(entries, uncovered, Math.max(3, Math.ceil(20 * share)), cwd);
 	// Judged on the whole branch: a later success resolves an error also from behind the cut.
 	const unresolved = findProtectedEntryIds(entries, { tailTokens: 0, tailTurns: 0 }, cal, cwd);
 	const errors = archived.filter((entry) => entry.isError && unresolved.has(entry.id));
 	const quoted = errors.filter((entry) => entry.text.trim()).slice(-3);
-	const section = (title: string, lines: string[]) => (lines.length ? [`## ${title}`, ...lines].join("\n") : "");
 	return [
 		`[pi-context handoff] Older entries left this view. ${PI_CONTEXT_TOOLS.SEARCH} finds text in them.`,
 		`${PI_CONTEXT_TOOLS.READ} returns the full text of any entryId below.`,
@@ -730,9 +908,11 @@ export function renderHandoffBlock(input: HandoffInput & { readonly cut: Handoff
 		section("Notebook", notebook?.trim() ? [notebook] : []),
 		section("Files modified", names(modifiedFiles)),
 		section("Files read", names(readFiles.filter((path) => !modifiedFiles.includes(path)))),
-		...cards
-			.filter((card) => shownCards.includes(card))
-			.map((card) => section(`Chapter ${range(card)} (summary by ${card.modelKey}, not verbatim)`, [card.text])),
+		section(
+			INDEX_TITLE,
+			cards.flatMap((card) => archive.get(card.id)?.line || []),
+		),
+		...cards.filter((card) => archive.get(card.id)?.full).map(chapterSection),
 		section(
 			"Latest assistant messages before the cut, excerpts",
 			excerpts(archived, (entry) => entry.kind === "assistant", chars(1_200)),

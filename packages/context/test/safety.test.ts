@@ -15,7 +15,7 @@ import { Engine } from "../src/engine.ts";
 import { buildHandoffCut, fitToBudget, runChapterCall, selectNextChapterChunk } from "../src/historian.ts";
 import { createCalibration, resolveConfig } from "../src/policy.ts";
 import { type CutRecord, PI_CONTEXT_SCHEMA_VERSION as version } from "../src/types.ts";
-import { advance, loadScope, project, render } from "../src/view.ts";
+import { advance, loadScope, nextStep, project, render } from "../src/view.ts";
 
 const model = { id: "claude-test", provider: "opaque-roam-key", contextWindow: 1_000_000 };
 /** `unlogged` messages reach the request without a session entry, as Roam's synthetic tool errors do. */
@@ -223,7 +223,7 @@ it("does not let a prune that frees nothing stand in front of the fallback", () 
 	);
 });
 
-it("reports chapters that are left out, stale or from another branch as gaps", () => {
+it("indexes a chapter that is left out, and reports stale or foreign ones as gaps", () => {
 	const messages = [user("goal: keep the schema"), ...chatter(7), user("last question")];
 	const step = { title: "database schema", state: "open", fromEntryId: "1", toEntryId: "2" } as const;
 	// Card 1-2 does not fit the chapter budget, one card ends on an unknown entry, one is from another branch.
@@ -233,8 +233,12 @@ it("reports chapters that are left out, stale or from another branch as gaps", (
 	const text = fallbackText(scope);
 	assert.match(text, /## Chapter 3 to 4 /);
 	assert.doesNotMatch(text, /card 1-2|card 5-99|card 98-99/);
-	assert.match(text, /\n1 to 2: steps "database schema" \(open\); user "goal: keep the schema"/);
-	assert.match(text, /\n5 to 8: reply "earlier work/);
+	assert.match(
+		text,
+		/## Archived chapters, topic only\. history_read returns a chapter by its ID; [^\n]*ask the user/,
+	);
+	assert.match(text, /\n- card-1, entries 1 to 2: database schema \(open\)\n/);
+	assert.match(text, /not summarized here, by entryId\n5 to 8: reply "earlier work/);
 });
 
 it("orders coverage by the branch, not by entry ID", () => {
@@ -310,7 +314,7 @@ it("keeps the call of a result when the provider reuses call IDs", () => {
 	];
 	// The chapter ends between the first call and its result.
 	const scope = { ...loadScope(context(messages), messages, model, small, false), chapters: [card(1, 4)] };
-	const { view, added } = advance({ ...scope, maxContext: 7_800 }, 1);
+	const { view, added } = advance({ ...scope, maxContext: 7_600 }, 1);
 	assert.equal(added[0]?.kind === "handoff" && added[0].firstKeptEntryId, "3");
 	const out = render(messages, view);
 	assertPaired(out);
@@ -387,4 +391,46 @@ it("says on the card which messages the historian read only in part", async () =
 	assert.match(written.text, /^- card\nPartly covered, entryId 1: .*history_read/);
 	const whole = await runChapterCall(run, target, { ...chunk, partialIds: [] });
 	assert.equal(whole.text, "- card");
+});
+
+it("keeps the tail a forced pass asks for, and prunes before it hands off", () => {
+	const bulk = (n: number) => assistant(`turn ${n} ${"w".repeat(14_000)}`);
+	const messages = [user("goal"), ...Array.from({ length: 40 }, (_, i) => bulk(i)), user("last question")];
+	const scope = loadScope(context(messages), messages, model, resolveConfig(), false);
+	// About 157k tokens against a forced budget of 150k.
+	const forced = { ...scope, maxContext: 150_000, realPressure: 0.1 };
+	const kept = (tailShare: number | undefined) => {
+		const { view } = advance({ ...forced, tailShare }, 1);
+		return view.tokens.assistant;
+	};
+	assert.ok(kept(undefined) <= 60_000, String(kept(undefined)));
+	assert.ok(kept(0.7) > 90_000 && kept(0.7) <= 105_000, String(kept(0.7)));
+	assert.ok(kept(0.1) <= 15_000, String(kept(0.1)));
+	// The historian still prepares from the normal tail, or a forced pass would leave it nothing to summarize.
+	const roomy = { ...scope, maxContext: Math.floor(project(scope).tokens.total / 0.6) };
+	const tailOfChunk = (tailShare: number | undefined) =>
+		nextStep(project({ ...roomy, tailShare }), 1).chunk?.protectedTailIds;
+	assert.deepEqual(tailOfChunk(0.7), tailOfChunk(undefined));
+	assert.ok(tailOfChunk(0.7));
+
+	// Small old output is not worth a cache rewrite below the limit, but in a forced pass it spares a handoff.
+	const outputs = Array.from({ length: 10 }, (_, i) => `c${i}`);
+	const tools = [
+		user("goal"),
+		...outputs.flatMap((id) => [assistant("", id), result(id, "x".repeat(4_000))]),
+		assistant("w".repeat(360_000)),
+		user("last question"),
+		assistant("on it"),
+	];
+	const base = loadScope(context(tools), tools, model, resolveConfig({ tailTokens: 500, tailTurns: 1 }), false);
+	const total = project(base).tokens.total;
+	const tight = { ...base, maxContext: Math.floor(total / 0.96), realPressure: 0.1 };
+	assert.deepEqual(
+		advance(tight, 1).added.map((cut) => cut.trigger),
+		["fallback-cut"],
+	);
+	assert.deepEqual(
+		advance({ ...tight, tailShare: 0.7 }, 1).added.map((cut) => cut.trigger),
+		["warm-prune"],
+	);
 });

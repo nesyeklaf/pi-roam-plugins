@@ -22,7 +22,7 @@ export const settingsMessages = contextPlugin.messages(
 		en: {
 			heading: "Background summary models",
 			note: "Pi Context summarizes older work with a second model call. List up to three models per provider: they are tried in this order, no other model is called, and each call may use your quota with that provider. Without a list, the model of your session is used.",
-			above: "A list set here replaces the list set above for that provider.",
+			above: "A workspace's list replaces the list of the workspaces above it, separately for each provider.",
 			add: "Add model",
 			choose: "Choose",
 			up: "Move up",
@@ -34,8 +34,8 @@ export const settingsMessages = contextPlugin.messages(
 		},
 		de: {
 			heading: "Modelle für Hintergrund-Zusammenfassungen",
-			note: "Pi Context fasst ältere Arbeit mit einem zweiten Modellaufruf zusammen. Trage je Anbieter bis zu drei Modelle ein: Sie werden in dieser Reihenfolge versucht, andere Modelle werden nicht aufgerufen, und jeder Aufruf kann dein Kontingent bei diesem Anbieter verbrauchen. Ohne Liste wird das Modell deiner Sitzung verwendet.",
-			above: "Eine Liste hier ersetzt für diesen Anbieter die Liste von weiter oben.",
+			note: "Pi Context fasst ältere Arbeit mit einem zweiten Modellaufruf zusammen. Trage je Anbieter bis zu drei Modelle ein: Sie werden in dieser Reihenfolge versucht, andere Modelle werden nicht aufgerufen, und jeder Aufruf kann dein Kontingent bei diesem Anbieter verbrauchen. Ohne Liste wird das Modell deiner Session verwendet.",
+			above: "Die Liste eines Arbeitsbereichs ersetzt je Anbieter die Liste der übergeordneten Arbeitsbereiche.",
 			add: "Modell hinzufügen",
 			choose: "Auswählen",
 			up: "Nach oben",
@@ -77,7 +77,7 @@ export function HistorianModels({ workspace, held, readOnly }: Props) {
 		if (save) action.run((ctx) => save({ provider, models }, ctx));
 	};
 	return (
-		<Stack data-historian-models gap="xxSmall">
+		<Stack align="stretch" data-historian-models gap="xxSmall">
 			<RowHeading>{t("heading")}</RowHeading>
 			<RowNote>{t("note")}</RowNote>
 			<RowNote>{t("above")}</RowNote>
@@ -93,7 +93,7 @@ export function HistorianModels({ workspace, held, readOnly }: Props) {
 				const canAdd = save !== undefined && listed.length < MAX_MODELS && free.length > 0;
 				if (!listed.length && !canAdd) return null;
 				return (
-					<Stack data-provider={provider} gap="xxSmall" key={provider}>
+					<Stack align="stretch" data-provider={provider} gap="xxSmall" key={provider}>
 						<RowHeading>{name}</RowHeading>
 						<RowList>
 							{listed.map((id, index) => {

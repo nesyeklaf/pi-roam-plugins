@@ -412,3 +412,66 @@ it("tells a forced reduction how full the budget really is", () => {
 	assert.ok(full.added.length > 0 && full.check.fits, JSON.stringify(full.check));
 	assert.ok(pressure(full)! > 1, String(pressure(full)));
 });
+
+/** `n` answered turns that together estimate at `total` tokens. */
+const turnsOf = (n: number, total: number, from = 0) =>
+	Array.from({ length: n }, (_, i) => [
+		at(from + i, {
+			role: "assistant",
+			content: [{ type: "text", text: "a".repeat(Math.round(total / 0.28 / n)) }],
+		} as Message),
+		at(from + i, user(`continue ${i}`)),
+	]).flat();
+
+it("keeps as long a tail as still passes after a switch to another model", () => {
+	const sonnet = { ...claude, id: "claude-other" } as Model<Api>;
+	for (const [model, total, atLeast] of [
+		[gpt, 200_000, 80_000],
+		[sonnet, 260_000, 130_000],
+	] as const) {
+		const result = built(logOf(user("goal"), ...turnsOf(100, total)), model);
+		assert.ok(result.check.fits, JSON.stringify(result.check));
+		assert.deepEqual(
+			result.added.map((cut) => cut.kind),
+			["handoff"],
+		);
+		assert.ok(result.view.tokens.total > atLeast, String(result.view.tokens.total));
+	}
+});
+
+it("prunes without a handoff when the prune alone passes the check", () => {
+	const image = { type: "image", data: "", mimeType: "image/png" };
+	const shots = Array.from({ length: 50 }, (_, i) => [call(i), output(i, "s".repeat(100), image)]).flat();
+	const view = logOf(user("goal"), ...shots, ...turnsOf(40, 130_000, 100));
+	const result = built(view, gpt);
+	assert.ok(result.check.fits, JSON.stringify(result.check));
+	assert.deepEqual(
+		result.added.map((cut) => cut.kind),
+		["prune"],
+	);
+});
+
+it("does not price text that an undo restores at the density of a screenshot session", () => {
+	const image = { type: "image", data: "", mimeType: "image/png" };
+	const view = logOf(
+		{ role: "user", timestamp: 0, content: Array.from({ length: 40 }, () => image) } as unknown as Message,
+		call(1),
+		output(1, "r".repeat(12_000)),
+		pruneCut("3"),
+		at(2, answer(91_500)),
+		record("undo", { timestamp: 2, undoneCutId: "p" }),
+		at(3, user("next")),
+	);
+	// 40 screenshots and little text: about 40 tokens per byte.
+	const result = built(view, claude, (e) => e.state(1 as never).density.set("p/claude-test", 40));
+	assert.deepEqual([result.added.length, result.check.fits], [0, true]);
+	assert.ok(result.check.tokens < 100_000, String(result.check.tokens));
+});
+
+it("does not replace the provider's count with a density estimate while nothing was reduced", () => {
+	const view = logOf(user("x".repeat(100_000)), at(1, answer(300_000)), at(2, user("next")));
+	// Measured on another request, such as one that ended in an error.
+	const check = providerCount(view, view.messages, claude, 0.01)!;
+	assert.equal(check.source, "provider-usage");
+	assert.ok(check.tokens >= 300_000, String(check.tokens));
+});

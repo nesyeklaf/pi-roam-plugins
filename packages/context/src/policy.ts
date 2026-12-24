@@ -29,6 +29,8 @@ export const DEFAULT_CONFIG: ContextConfig = {
 	pinnedUserTokens: 16_000,
 	chapterBudgetTokens: 16_000,
 	notebookMaxBytes: 4_096,
+	chapterIndexTokens: 4_000,
+	rulesMaxTokens: 2_000,
 	cacheTtlMsByProvider: { anthropic: 300_000, "openai-codex": 300_000, openai: 300_000 },
 	historian: {
 		enabled: true,

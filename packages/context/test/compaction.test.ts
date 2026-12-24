@@ -612,6 +612,20 @@ test("a save that a reset overtook is not reported as saved", { timeout: 60_000 
 	assert.ok(save);
 	const card = { version: 2, id: "card", fromEntryId: "1", toEntryId: "1", text: "card", tokens: 1 };
 	assert.equal(await save({ ...card, modelKey: "p/m", timestamp: 1 }), false);
+
+	// Nor may a card be saved once the session runs another model, here or in the agent's settings.
+	const chapters = async () =>
+		(await s.conv.entries({}, 100, undefined, ctx)).items.filter((r) => r.kind === "roamkit.context.chapter").length;
+	const stored = { ...card, modelKey: "p/m", timestamp: 1 };
+	Object.assign(state, { head: (await s.conv.context(ctx)).head?.id });
+	save = undefined;
+	s.engine.schedule(state, s.conv, models, faux, { ...chunk, cal: { tokensPerChar: 0.28, samples: 0 } });
+	await s.conv.configure({ model: { provider: model.provider, modelId: "another" } }, ctx);
+	assert.equal(await save!(stored), false);
+	await s.conv.configure({ model }, ctx);
+	state.model = { ...state.model!, id: "another" };
+	assert.equal(await save!(stored), false);
+	assert.equal(await chapters(), 0);
 });
 
 test("one request reads the settings once", { timeout: 60_000 }, async (t) => {
@@ -623,4 +637,48 @@ test("one request reads the settings once", { timeout: 60_000 }, async (t) => {
 	};
 	assert.equal((await s.ask("go")).status, "done");
 	assert.equal(reads, 1);
+});
+
+test("a changed historian configuration stops a backlog before the next call", { timeout: 60_000 }, async (t) => {
+	const s = await session(t);
+	assert.equal((await s.ask("goal")).status, "done");
+	const ref = (await s.conv.agent(ctx)).model!;
+	const model = { provider: ref.provider, id: ref.modelId, contextWindow: 200_000, maxTokens: 8_000 };
+	for (const change of [false, true]) {
+		let calls = 0;
+		// New entries each time: a card for entries that already have one is discarded, which also ends a job.
+		const entries = Array.from({ length: 6 }, (_, i) => ({
+			id: String((change ? 10 : 0) + i + 1),
+			parentId: null,
+			timestamp: 0,
+			kind: "assistant" as const,
+			text: "x".repeat(3_000),
+		}));
+		const engine = new Engine(() => ({ durable: s.durable }) as never);
+		engine.config = { ...engine.config, historian: { ...engine.config.historian, chunkTokens: 500 } };
+		const models = {
+			getModels: () => [model],
+			streamSimple: () => ({
+				result: async () => {
+					calls++;
+					if (change)
+						engine.stored = (c) => ({
+							...c,
+							historian: { ...c.historian, modelByProvider: { [ref.provider]: ["new"] } },
+						});
+					return fauxAssistantMessage([fauxText("- card")]);
+				},
+			}),
+		} as never;
+		const state = engine.state(s.conv.id);
+		Object.assign(state, { head: (await s.conv.context(ctx)).head?.id, model });
+		const chunk = { entries, chapters: [], protectedTailIds: new Set<string>(), flush: true };
+		const cal = { tokensPerChar: 0.28, samples: 0 };
+		engine.schedule(state, s.conv, models, model as never, { ...chunk, config: engine.config, cal });
+		// A job starts its next chunk before its own promise settles, so this waits for the whole backlog.
+		while (state.historian.inFlight) await state.historian.inFlight;
+		await state.pending;
+		assert.equal(change ? calls === 1 : calls > 1, true, `change=${change}: ${calls} calls`);
+		engine.close();
+	}
 });

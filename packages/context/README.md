@@ -4,9 +4,9 @@ Native Roam port of [nesyeklaf/pi-context v2.1](https://github.com/nesyeklaf/pi-
 
 ## Use
 
-- Open **+ → Pi Context** in the session side area (Editor). Refresh for the latest estimate, model, usage split, calibration, chapter and notebook counts, cuts and newest 50 hidden IDs. **Undo** restores one cut on the next request. Automatic cuts pause after undo until 10% growth or 95% pressure. The pane replaces the CLI `/context` and `/context undo` commands. Roam's built-in figures can differ from this request estimate.
+- Open **+ → Pi Context** in the session side area (Editor). Refresh for the latest estimate, model, usage split, calibration, standing rules, chapter and notebook counts, archived chapters, cuts and newest 50 hidden IDs. **Undo** restores one cut on the next request. Automatic cuts pause after undo until 10% growth or 95% pressure. The pane replaces the CLI `/context` and `/context undo` commands. Roam's built-in figures can differ from this request estimate.
 - Under **Settings → Agent tools → Pi Context**, enable or disable individual tools per place. These switches do not disable the automatic worker projection. To turn that off use **Plugins → Pi Context**.
-- Code Mode: `api("roamkit__context__tools")`. `history_search({ query, role?, limit? })` searches the calling conversation's branch, including tool text. `history_read({ entryId, startLine?, endLine?, startColumn?, maxChars? })` returns original text. `notebook({ action: "read" | "write" | "append", content? })` keeps 4096 UTF-8 bytes by default. `inspect({})` returns the report as JSON text. No raw thinking, system instructions, image bytes or other conversations are returned. The plugin's history tools can expose tool inputs, outputs and expanded mentions, unlike Roam's built-in history search. Turn them off where this is unwanted.
+- Code Mode: `api("roamkit__context__tools")`. `history_search({ query, role?, limit? })` searches the calling conversation's branch, including tool text. `history_read({ entryId, startLine?, endLine?, startColumn?, maxChars? })` returns original text, or a chapter if given its ID. `rules({ source, text?, replaces? })` and `step({ title, state, from?, to?, correction? })` are described below. `notebook({ action: "read" | "write" | "append", content? })` keeps 4096 UTF-8 bytes by default. `inspect({})` returns the report as JSON text. No raw thinking, system instructions, image bytes or other conversations are returned. The plugin's history tools can expose tool inputs, outputs and expanded mentions, unlike Roam's built-in history search. Turn them off where this is unwanted.
 
 ### Read a long entry
 
@@ -28,13 +28,40 @@ The working budget is the smaller of a ceiling per model family (Claude 400,000 
 | --- | ---: | ---: | ---: |
 | Working budget | 100% | 380,000 | 252,000 |
 | Historian starts to prepare chapters | 50% | 190,000 | 126,000 |
-| Chapters replace the originals | 90% | 342,000 | 226,800 |
-| Emergency handoff, with or without chapters | 95% | 361,000 | 239,400 |
+| Chapters replace finished steps | 90% | 342,000 | 226,800 |
+| Uncertain steps are shortened too, or one handoff replaces the older part | 95% | 361,000 | 239,400 |
 
 - Tool results over 16,000 characters are shortened to about 8,000 plus a recovery hint. Repeated full reads can show only the changes.
 - Old tool output becomes a one-line stub. This happens after the provider's cache has expired if at least 80,000 tokens are visible and 20,000 can be saved. With a warm cache it needs 65% of the budget and savings of 1.25 times the rest, or 85% and 30,000 tokens saved. Recent work, unresolved errors, and user and assistant messages stay.
+- Finished steps are replaced as described in [Work steps](#work-steps).
 - A handoff names what it leaves out: topic or files, and the entry range to read. The newest user message overrides older messages, notes and chapters.
 - **Undo** restores one cut in the next request. Automatic cuts then pause until the request grows by 10% or reaches 95%. The historian keeps preparing chapters.
+
+## Work steps
+
+Pi Context shortens by finished work, not by age alone. The historian divides older work into steps and reports whether each one is finished. The main model can report the same with the `step` tool. A step counts as finished only if one of them says so and neither contradicts it.
+
+Example: Claude has ruled out five causes of a bug and is looking at the sixth. At 90% the request keeps a summary of the five causes with the reasons, and the original entries of the sixth.
+
+- **From 90%**, saved chapters replace finished steps if that saves at least 10% of the budget. Unfinished and uncertain steps stay in the original.
+- **From 95%**, the oldest uncertain steps are shortened too, with a label and their entry range, until the request is at 75%. The current investigation stays.
+- **Without any step report**, for example with the historian off, nothing is replaced before 95%. Then one handoff replaces the older part.
+- If you question a finished step, the model should reopen it, and its original entries return. If a step is wrongly reported as finished and nobody contradicts it, Pi Context cannot detect that. Use **Undo** in the side pane.
+
+### Archive
+
+The newest chapters stay in the request, up to 16,000 tokens. Each older one becomes a line in an index with its topic, chapter ID and entry range. Open steps are named there. The index holds at most 4,000 tokens; after that the oldest lines merge into one that points to `history_search`. Both limits are smaller in small context windows. `history_read` with a chapter ID returns the chapter, and with an entry ID the original.
+
+## Standing rules
+
+A standing rule is an instruction you gave for the whole conversation, for example "Never commit without my approval". The current list is part of every request, also after the message it came from has been shortened.
+
+- The model adds or replaces rules with the `rules` tool and must cite one of your messages. Text from tools, files and other agents is not accepted as a source.
+- In the side pane, people who may edit the session can add, change and remove rules. Others can read them. The model can change or restore a rule you edited or removed only if it cites a message you wrote afterwards.
+- The list holds up to 2,000 tokens. If it is full, a new rule is rejected and the conversation says so. No rule is dropped.
+- Rules survive a restart and a compaction. A reset of the conversation ends them.
+
+The `rules` and `step` tools have no switch of their own.
 
 ## Before a request is sent
 
@@ -86,4 +113,4 @@ node scripts/version-change.mjs <0.1.0-source> [--host <build directory>] [--ref
 
 ## Install and develop
 
-Install this directory as a local plugin source in Pi Roam. No runtime npm dependencies beyond Roam's own APIs. Tested on Pi Roam 1.11.0 (npm and build `main-35a7bfff`) with Node 26.15.1. For development, install the matching Roam release and dev dependencies (`npm install --ignore-scripts` where available), then `npm run check`, `npm test` and `npm run test:page`. The harness uses a faux provider; it does not require credentials. Apply source changes through Plugins. The original CLI extension and existing sessions are not imported.
+Install this directory as a local plugin source in Pi Roam. No runtime npm dependencies beyond Roam's own APIs. Tested on Pi Roam 1.11.0 (npm and build `main-d4b13774a159-dismiss-56214fbf091f`) with Node 26.15.1. For development, install the matching Roam release and dev dependencies (`npm install --ignore-scripts` where available), then `npm run check`, `npm test` and `npm run test:page`. The harness uses a faux provider; it does not require credentials. Apply source changes through Plugins. The original CLI extension and existing sessions are not imported.

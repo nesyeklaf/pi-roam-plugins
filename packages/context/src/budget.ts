@@ -151,7 +151,9 @@ export function providerCount(
 		const raw = new Set(logged.map((m) => JSON.stringify(m)));
 		const restored = [...grown, ...unsent.filter((m) => raw.has(JSON.stringify(m)))];
 		const added = unsent.filter((m) => !raw.has(JSON.stringify(m)));
-		const back = density ? byDensity(restored) : Math.ceil(contentBound(restored) * scale);
+		// The smaller one: images make the measured density of a screenshot session far too high for text.
+		const scaled = Math.ceil(contentBound(restored) * scale);
+		const back = density ? Math.min(byDensity(restored), scaled) : scaled;
 		const whole = { tokens: counted + back + contentBound(added), source: "provider-usage" } as const;
 		if (!reduced) return whole;
 		const estimates: Omit<Assessment, "fits">[] = [

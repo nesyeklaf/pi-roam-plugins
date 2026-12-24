@@ -109,8 +109,9 @@ it("keeps the task in the request behind a chapter that the user has since corre
 });
 
 // The same through Roam: the installed plugin, a scripted provider, and the requests that provider received.
-for (const historian of ["working", "failing"] as const) {
-	it(`sends a handoff with the task through Roam, with a ${historian} historian`, async () => {
+for (const historian of ["working", "failing", "reporting"] as const) {
+	const sends = historian === "reporting" ? "replaces a finished step" : "sends a handoff with the task";
+	it(`${sends} through Roam, with a ${historian} historian`, async () => {
 		const agent = join(home, historian, ".pi", "agent");
 		mkdirSync(agent, { recursive: true });
 		const config = { maxContextTokens: 40_000, tailTokens: 1_000, tailTurns: 1, historian: { chunkTokens: 8_000 } };
@@ -131,6 +132,12 @@ for (const historian of ["working", "failing"] as const) {
 					// The provider receives the system prompt as a message.
 					if (JSON.stringify(context).includes("You write one chapter card")) {
 						chapterCalls++;
+						if (historian === "reporting") {
+							const ids = [...JSON.stringify(context).matchAll(/<entry id=\\"([\d.]+)\\"/g)].map((m) => m[1]);
+							const step = { title: "port", state: "completed", from: ids[0], to: ids.at(-1) };
+							const block = `\`\`\`pi-context-steps\n${JSON.stringify([step])}\n\`\`\``;
+							return fauxAssistantMessage([fauxText(`- the server runs on port 7 (1)\n${block}`)]);
+						}
 						return historian === "working"
 							? fauxAssistantMessage([fauxText("- the server runs on port 7 (1)")])
 							: fauxAssistantMessage([], { stopReason: "error", errorMessage: "503 overloaded" });
@@ -144,8 +151,9 @@ for (const historian of ["working", "failing"] as const) {
 					const { items } = await conv.entries({ order: "ascending" }, 256, undefined, ctx);
 					return items.filter((row) => row.kind === "roamkit.context.chapter").length;
 				};
+				const marker = historian === "reporting" ? "[pi-context step]" : "[pi-context handoff]";
 				const handoff = () => {
-					const found = sent.at(-1)?.find((m) => JSON.stringify(m).includes("[pi-context handoff]"));
+					const found = sent.at(-1)?.find((m) => JSON.stringify(m).includes(marker));
 					return found && "content" in found && typeof found.content === "string" ? found.content : "";
 				};
 				const turns = ["continue", "go on", "next", "more", "again"];
@@ -153,7 +161,7 @@ for (const historian of ["working", "failing"] as const) {
 				for (const [i, input] of inputs.entries()) {
 					assert.equal((await h.ask(input, ctx)).status, "done");
 					// The second answer passes the historian start. Its call runs in the background.
-					if (i === 2 && historian === "working")
+					if (i === 2 && historian !== "failing")
 						for (let wait = 0; wait < 100 && !(await saved()); wait++)
 							await new Promise((resolve) => setTimeout(resolve, 50));
 					if (handoff()) break;
@@ -165,6 +173,16 @@ for (const historian of ["working", "failing"] as const) {
 				assert.match(all, /use port 8, not 7/);
 				assert.match(all, /the port test is still open/);
 				assert.ok(chapterCalls > 0);
+				if (historian === "reporting") {
+					const { items } = await conv.entries({ order: "ascending" }, 256, undefined, ctx);
+					assert.ok(items.some((row) => row.kind === "roamkit.context.replacement"));
+					assert.match(text, /finished work left this view[\s\S]*## Chapter [\s\S]*- the server runs on port 7/);
+					// Read back from the log, the next request holds the same text.
+					assert.equal((await h.ask("and then", ctx)).status, "done");
+					assert.ok(sent.at(-1)?.some((m) => "content" in m && m.content === text));
+					assert.deepEqual(h.errors, []);
+					return;
+				}
 				if (historian === "working")
 					assert.match(text, /## Chapter [\d.]+ to [\d.]+ [^\n]*\n- the server runs on port 7/);
 				else assert.match(text, /not summarized here, by entryId\n[\d.]+ to [\d.]+: user "goal: serve the app/);

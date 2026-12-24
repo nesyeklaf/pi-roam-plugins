@@ -49,7 +49,7 @@ function tools(engine: () => Engine): CodeModeTool[] {
 		defineTool({
 			name: agentTool(ContextTools.name, "history-read"),
 			description:
-				"Read the original text of a conversation entry, including pruned tool results. Lines and columns start at 1. A page holds at most 15000 characters (default 8000, larger maxChars are capped): follow its Continue hint for the rest. In a script, return one page at a time.",
+				"Read the original text of a conversation entry, including pruned tool results, or a chapter by its ID. Lines and columns start at 1. A page holds at most 15000 characters (default 8000, larger maxChars are capped): follow its Continue hint for the rest. In a script, return one page at a time.",
 			parameters: obj({
 				entryId: str({ min: 1, max: 64 }),
 				startLine: count(),
@@ -61,7 +61,9 @@ function tools(engine: () => Engine): CodeModeTool[] {
 			structuredOutputSchema: str(),
 			replay: "safe",
 			execute: async (args, api, ctx) =>
-				answered(historyRead(await history(await engine().conversation(api.conversationId, ctx), ctx), args).text),
+				answered(
+					historyRead(await history(await engine().conversation(api.conversationId, ctx), ctx, true), args).text,
+				),
 		}),
 		defineTool({
 			name: agentTool(ContextTools.name, "notebook"),
@@ -72,6 +74,37 @@ function tools(engine: () => Engine): CodeModeTool[] {
 			replay: "unsafe",
 			execute: async (args, api, ctx) =>
 				answered(await engine().notebook(await engine().conversation(api.conversationId, ctx), args, ctx)),
+		}),
+		// Neither has a switch of its own: a new name would change the stored switches' schema, which the host refuses.
+		defineTool({
+			name: agentTool(ContextTools.name, "rules"),
+			description:
+				"Keep a standing instruction the user gave for this whole conversation. source: entry ID or exact quote of that user message. replaces: the rule it corrects; without text, removes it.",
+			parameters: obj({
+				source: str({ min: 1, max: 500 }),
+				text: opt(str({ max: 8_000 })),
+				replaces: opt(str({ max: 64 })),
+			}),
+			structuredOutputSchema: str(),
+			replay: "unsafe",
+			execute: async (args, api, ctx) =>
+				answered(await engine().modelRules(await engine().conversation(api.conversationId, ctx), args, ctx)),
+		}),
+		defineTool({
+			name: agentTool(ContextTools.name, "step"),
+			description:
+				"Report a finished work step, whose details may then be shortened. Reopen it (state open) as soon as the user questions or corrects its result. from/to: entry IDs, else inferred. correction: that user message.",
+			parameters: obj({
+				title: str({ min: 1, max: 120 }),
+				state: oneOf("completed", "open"),
+				from: opt(str({ max: 64 })),
+				to: opt(str({ max: 64 })),
+				correction: opt(str({ max: 500 })),
+			}),
+			structuredOutputSchema: str(),
+			replay: "unsafe",
+			execute: async (args, api, ctx) =>
+				answered(await engine().step(await engine().conversation(api.conversationId, ctx), args, ctx)),
 		}),
 		defineTool({
 			name: agentTool(ContextTools.name, "inspect"),
@@ -125,6 +158,14 @@ export default defineFacet((host, self) => {
 				engine().report(await engine().conversation(conversationId(conversation), ctx), ctx),
 			undo: async ({ conversation, id }, ctx) =>
 				engine().undo(await engine().conversation(conversationId(conversation), ctx), id, ctx),
+			rules: async ({ conversation }, ctx) =>
+				engine().rules(await engine().conversation(conversationId(conversation), ctx), ctx),
+			addRule: async ({ conversation, text }, ctx) =>
+				engine().userRules(await engine().conversation(conversationId(conversation), ctx), { add: text }, ctx),
+			editRule: async ({ conversation, id, text }, ctx) =>
+				engine().userRules(await engine().conversation(conversationId(conversation), ctx), { id, text }, ctx),
+			removeRule: async ({ conversation, id }, ctx) =>
+				engine().userRules(await engine().conversation(conversationId(conversation), ctx), { remove: id }, ctx),
 		}),
 		{ admit: admitBySessionAccess(Inspector) },
 	);

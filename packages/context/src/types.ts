@@ -83,6 +83,9 @@ export interface ContextConfig {
 	readonly pinnedUserTokens: number;
 	readonly chapterBudgetTokens: number;
 	readonly notebookMaxBytes: number;
+	/** Room for the index of chapters that are archived but not shown in full. */
+	readonly chapterIndexTokens: number;
+	readonly rulesMaxTokens: number;
 	readonly cacheTtlMsByProvider: Readonly<Record<string, number>>;
 	readonly historian: HistorianConfig;
 }
@@ -136,8 +139,25 @@ export interface HandoffCut extends CutBase {
 	readonly handoffText: string;
 }
 
-/** Payload of `roamkit.context.cut`. */
-export type CutRecord = PruneCut | HandoffCut;
+/**
+ * Replaces the assistant and tool entries from `fromEntryId` to `toEntryId` with chapters, between entries that stay;
+ * user and system messages in the range stay too. Payload of `roamkit.context.replacement`, a kind of its own so that
+ * 0.1.0 does not read it and shows the originals. `UndoRecord` undoes it like any cut.
+ */
+export interface ReplacementCut extends CutBase {
+	readonly kind: "replacement";
+	/** `step-release` also hides work not known to be finished, at the last limit before a handoff. */
+	readonly trigger: "step-replace" | "step-release";
+	readonly fromEntryId: string;
+	readonly toEntryId: string;
+	/** Chapters are immutable, so the text is rendered from them. Empty only for a release without a chapter. */
+	readonly chapterIds: readonly string[];
+	/** Set if the replaced entries held the notebook, so that it does not leave the view with them. */
+	readonly notebook?: string;
+}
+
+/** Payload of `roamkit.context.cut`, and of `roamkit.context.replacement`. */
+export type CutRecord = PruneCut | HandoffCut | ReplacementCut;
 
 /** Payload of `roamkit.context.chapter`. Written once from raw entries, never from other chapters. */
 export interface ChapterCard extends PersistedRecord {
@@ -156,6 +176,19 @@ export interface WorkStep {
 	readonly state: "completed" | "open";
 	readonly fromEntryId: string;
 	readonly toEntryId: string;
+}
+
+/**
+ * Payload of `roamkit.context.step`: what the main model, or a correction by the user, says about a range of work.
+ * Per entry the newest mark wins over older marks; an open historian step still makes it unfinished.
+ */
+export interface StepMarkRecord extends PersistedRecord {
+	readonly fromEntryId: string;
+	readonly toEntryId: string;
+	readonly state: "completed" | "open";
+	/** `user`: the mark cites a correction by the user, or the user set it. */
+	readonly source: "model" | "user";
+	readonly title?: string;
 }
 
 /** Payload of `roamkit.context.notebook`. Holds the full content; the newest record wins. */

@@ -1,11 +1,14 @@
 import { randomUUID } from "node:crypto";
 import type { Api, ContextView, Message, Model } from "@earendil-works/pi-roam/v1/worker";
-import { buildHandoffCut, type ChunkInput, fitToBudget, modelFamily } from "./historian.ts";
+import { chapterSpans } from "./coverage.ts";
+import { buildHandoffCut, type ChunkInput, fitToBudget, modelFamily, renderReplacements } from "./historian.ts";
 import { artifacts, bind } from "./log.ts";
 import * as policy from "./policy.ts";
 import { buildPruneCut, entryTokens, findTailStart, planToolPrune, projectEntries } from "./prune.ts";
 import { collectFileActivity } from "./read.ts";
-import type { ContextConfig, CutRecord, HandoffCut, LogEntry } from "./types.ts";
+import { covered, hiddenBy, runs, type Span, stepState } from "./steps.ts";
+import type { ContextConfig, CutRecord, HandoffCut, LogEntry, ReplacementCut } from "./types.ts";
+import { PI_CONTEXT_TOOLS, PI_CONTEXT_SCHEMA_VERSION as version } from "./types.ts";
 
 /** Share of the prompt a swap must free if it stays over the swap limit. */
 const MIN_SWAP_SAVINGS = 0.1;
@@ -25,11 +28,17 @@ export function loadScope(
 		...artifacts(view.entries, view.head?.id),
 		...bind(view, messages),
 		maxContext,
+		/** The working budget of the model. A forced pass lowers `maxContext`, never this. */
+		budget: maxContext,
 		model,
 		config,
 		cal,
 		cacheCold,
 		cwd,
+		/** Set where `maxContext` was lowered to make a request fit: how full the real budget is. */
+		realPressure: undefined as number | undefined,
+		/** Set by a forced pass, which tries shares until one fits: the tail a handoff keeps, as a share of `maxContext`. */
+		tailShare: undefined as number | undefined,
 	};
 }
 /** `raw` and `shown` hold the entries after the handoff, as logged and as the model sees them, at the same index. */
@@ -43,20 +52,104 @@ export function project(scope: ReturnType<typeof loadScope>) {
 		0,
 		entries.findIndex(({ id }) => id === handoff?.firstKeptEntryId),
 	);
-	const raw = entries.slice(start);
+	const replacements = active.filter((cut) => cut.kind === "replacement");
+	const done = replacements.length ? stepState(entries, scope.chapters, scope.marks).done : new Set<number>();
+	// Reopened work shows in the original again. A release hid unfinished work to begin with.
+	const holds = (cut: ReplacementCut, own: readonly number[]) =>
+		cut.trigger !== "step-replace" || own.every((i) => done.has(i));
+	const hidden = new Map(
+		[...hiddenBy(entries, replacements, holds)].flatMap(([cut, own]) => {
+			const kept = own.filter((i) => i >= start);
+			return kept.length ? [[cut, kept] as const] : [];
+		}),
+	);
+	const gone = new Set([...hidden.values()].flat());
+	// The real budget, also in a forced pass, so that the next request renders the same text.
+	const inserts = renderReplacements({ ...scope, maxContext: scope.budget }, hidden);
+	const raw = entries.slice(start).filter((_, i) => !gone.has(start + i));
 	const pruned = active.flatMap((cut) => (cut.kind === "prune" ? cut.pruned : []));
 	const shown = projectEntries(raw, pruned, config, cwd);
 	const sum = (...kinds: LogEntry["kind"][]): number =>
 		shown.reduce((total, entry) => total + (kinds.includes(entry.kind) ? entryTokens(entry, cal) : 0), 0);
 	const system = policy.estimateTokens(overheadChars, cal);
-	const other = policy.estimateTokens(handoff?.handoffText.length ?? 0, cal) + sum("other", "custom");
+	const inserted = [handoff?.handoffText, ...[...inserts.values()].map(({ text }) => text)];
+	const other =
+		inserted.reduce((total, text) => total + policy.estimateTokens(text?.length ?? 0, cal), 0) +
+		sum("other", "custom");
 	const parts = { system, user: sum("user"), assistant: sum("assistant"), toolResults: sum("tool-result"), other };
 	const total = Object.values(parts).reduce((a, b) => a + b);
-	return { ...scope, handoff, pruned, raw, shown, tokens: { ...parts, total } };
+	return { ...scope, handoff, pruned, gone, inserts, start, raw, shown, tokens: { ...parts, total } };
+}
+
+/** Below the fallback limit, replacing steps has to save this share of the budget: each pass rewrites the cache. */
+const MIN_STEP_SAVINGS = 0.1;
+/** A release goes on to this share of the budget, so that the next one is far off. */
+const RELEASE_TARGET = 0.75;
+
+/**
+ * Replacements of finished steps that a chapter covers, all in one pass. If the view then still reaches the fallback
+ * limit for real, the oldest work not known to be finished follows, down to the release target. Each has to shrink
+ * the view.
+ */
+function replaceSteps(view: View, tailFrom: number, timestamp: number): ReplacementCut[] {
+	const { entries, chapters, marks, cuts, undone, config, maxContext } = view;
+	const limit = config.fallbackCutRatio * maxContext;
+	const { done, currentFrom, known } = stepState(entries, chapters, marks);
+	const spans = chapterSpans(entries, chapters);
+	const chapterOf = (i: number) => spans.find(({ from, to }) => i >= from && i <= to)?.card.id ?? "";
+	// The user undid these, so they stay as long as anything else may give way.
+	const restored = new Set(
+		[
+			...hiddenBy(
+				entries,
+				cuts.filter((cut) => cut.kind === "replacement" && undone.has(cut.id)) as ReplacementCut[],
+			).values(),
+		].flat(),
+	);
+	const added: ReplacementCut[] = [];
+	let { gone, tokens } = view;
+	const tryRun = ({ from, to }: Span, trigger: ReplacementCut["trigger"]) => {
+		const [first, last, snapshot] = [entries[from], entries[to], entries.at(-1)];
+		if (!first || !last || !snapshot) return;
+		const held = entries.slice(from, to + 1).some((entry) => entry.toolName === PI_CONTEXT_TOOLS.NOTEBOOK);
+		const cut: ReplacementCut = {
+			version,
+			timestamp,
+			id: randomUUID(),
+			kind: "replacement",
+			trigger,
+			fromEntryId: first.id,
+			toEntryId: last.id,
+			chapterIds: spans.filter((span) => span.from <= to && span.to >= from).map((span) => span.card.id),
+			...(held && view.notebook.content.trim() && { notebook: view.notebook.content }),
+			snapshotEntryId: snapshot.id,
+			tokensBefore: view.tokens.total,
+			tokensAfter: 0,
+		};
+		const next = project({ ...view, cuts: [...cuts, ...added, cut] });
+		if (next.tokens.total >= tokens.total) return;
+		added.push({ ...cut, tokensAfter: next.tokens.total });
+		({ gone, tokens } = next);
+	};
+	const free = (i: number) => i >= view.start && i < tailFrom && !view.gone.has(i);
+	const isCovered = covered(entries, chapters);
+	const finished = (i: number) => free(i) && done.has(i) && isCovered(i) && !restored.has(i);
+	for (const run of runs(entries, finished, chapterOf)) tryRun(run, "step-replace");
+	if (view.tokens.total < limit && view.tokens.total - tokens.total < MIN_STEP_SAVINGS * maxContext) return [];
+	// A budget lowered to make a request fit must not give up open work: only real pressure does.
+	const real = view.realPressure ?? view.tokens.total / maxContext;
+	// Without any step nothing tells one span from another: the handoff of the whole prefix, which says more, takes over.
+	if (tokens.total < limit || real < config.fallbackCutRatio || !known) return added;
+	const open = (i: number) => free(i) && i < currentFrom && !gone.has(i);
+	for (const run of runs(entries, open, chapterOf)) {
+		if (tokens.total <= Math.min(RELEASE_TARGET * maxContext, limit - 1)) break;
+		tryRun(run, "step-release");
+	}
+	return added;
 }
 
 /** What the view needs next: a cut to apply, a chapter to write, or nothing. */
-export function nextStep(view: View, timestamp: number): { cut?: CutRecord | undefined; chunk?: ChunkInput } {
+export function nextStep(view: View, timestamp: number): { cuts?: CutRecord[]; chunk?: ChunkInput } {
 	const {
 		entries,
 		shown,
@@ -66,7 +159,7 @@ export function nextStep(view: View, timestamp: number): { cut?: CutRecord | und
 		cacheCold,
 		tokens: { total, system },
 	} = view;
-	const over = (ratio: number): boolean => total >= ratio * maxContext;
+	const over = (ratio: number): boolean => maxContext > 0 && total >= ratio * maxContext;
 	// A small budget protects a smaller tail, or no handoff could fit it.
 	const fitted = fitToBudget(config, maxContext);
 	const canPrune = over(config.warmPruneRatio) || (cacheCold && total >= config.coldPruneMinTokens);
@@ -75,9 +168,20 @@ export function nextStep(view: View, timestamp: number): { cut?: CutRecord | und
 		: undefined;
 	const plan = planned && planned.totalSavingsTokens > 0 ? planned : undefined;
 	const canSwap = over(config.historianSwapRatio);
-	const tailId = shown[Math.min(findTailStart(shown, fitted, cal), shown.length - 1)]?.id;
-	const tail = entries.slice(entries.findIndex(({ id }) => id === tailId));
-	const chunk: ChunkInput = { ...view, protectedTailIds: new Set(tail.map(({ id }) => id)), flush: canSwap };
+	const tailIndex = (settings: ContextConfig): number => {
+		const id = shown[Math.min(findTailStart(shown, settings, cal), shown.length - 1)]?.id;
+		return entries.findIndex((entry) => entry.id === id);
+	};
+	const from = (index: number) => new Set(entries.slice(index).map(({ id }) => id));
+	const tailFrom = tailIndex(fitted);
+	const chunk: ChunkInput = { ...view, protectedTailIds: from(tailFrom), flush: canSwap };
+	// Only the handoff keeps the share a forced pass asks for. It replaces the configured tail, its turns and the
+	// quarter cap, so that it says how much stays. Chapters and finished steps keep the normal tail.
+	const { tailShare } = view;
+	const protectedTailIds =
+		tailShare === undefined
+			? chunk.protectedTailIds
+			: from(tailIndex({ ...fitted, tailTurns: 0, tailTokens: Math.floor(maxContext * tailShare) }));
 	// An undone cut would otherwise come back with the next request. It stops cuts only: chapters are still prepared.
 	const isHeld = view.cuts.some((cut) => view.undone.has(cut.id) && total < cut.tokensBefore * 1.1);
 	if (isHeld && !over(config.fallbackCutRatio)) return over(config.historianStartRatio) ? { chunk } : {};
@@ -87,6 +191,7 @@ export function nextStep(view: View, timestamp: number): { cut?: CutRecord | und
 		return buildHandoffCut({
 			...chunk,
 			...carried,
+			protectedTailIds,
 			trigger,
 			previousFirstKeptEntryId: view.handoff?.firstKeptEntryId,
 		});
@@ -99,37 +204,43 @@ export function nextStep(view: View, timestamp: number): { cut?: CutRecord | und
 		if (left >= total || left >= config.fallbackCutRatio * maxContext) return false;
 		return left < config.historianSwapRatio * maxContext || total - left >= total * MIN_SWAP_SAVINGS;
 	};
-	const candidate = canSwap ? handoff("swap-handoff") : undefined;
-	const swap = candidate && isAdequate(candidate) ? candidate : undefined;
 	// Negative: a prune that frees nothing must not stand in front of a handoff, whatever minimum is configured.
 	const prunableSavings = plan?.totalSavingsTokens ?? -1;
 	const gate = { visibleTokens: total, prunableSavings, maxContext, cacheCold, config };
-	const { action } = policy.decideAction({ ...gate, historianReady: swap !== undefined });
+	const { action } = policy.decideAction({ ...gate, historianReady: false });
 	const prune = { id: randomUUID(), timestamp, snapshotEntryId: entries.at(-1)?.id ?? "", tokensBefore: total };
-	if (plan && (action === "cold-prune" || action === "warm-prune"))
-		return { cut: buildPruneCut({ ...prune, trigger: action, plan }) };
-	if (action === "swap-handoff") return { cut: swap };
-	if (action === "fallback-cut") {
-		const fallback = handoff("fallback-cut");
-		return fallback && after(fallback) < total ? { cut: fallback } : {};
-	}
-	return action === "prepare-historian" ? { chunk } : {};
+	const isPrune = action === "cold-prune" || action === "warm-prune";
+	// A forced pass takes any saving before it gives up whole entries, whether or not it pays for the cache rewrite.
+	if (plan && (isPrune || (tailShare !== undefined && over(config.fallbackCutRatio))))
+		return { cuts: [buildPruneCut({ ...prune, trigger: isPrune ? action : "warm-prune", plan })] };
+	const replaced = over(config.historianSwapRatio) ? replaceSteps(view, tailFrom, timestamp) : [];
+	const left = replaced.at(-1)?.tokensAfter ?? total;
+	const enough = replaced.length > 0 && left < config.fallbackCutRatio * maxContext;
+	// The handoff of the whole prefix is the last resort: it also takes the steps that are still open.
+	if (enough || action !== "fallback-cut")
+		return replaced.length ? { cuts: replaced } : action === "prepare-historian" ? { chunk } : {};
+	const swap = handoff("swap-handoff");
+	if (swap && isAdequate(swap)) return { cuts: [swap] };
+	const fallback = handoff("fallback-cut");
+	if (fallback && after(fallback) < left) return { cuts: [fallback] };
+	return replaced.length ? { cuts: replaced } : {};
 }
 
 export function advance(scope: ReturnType<typeof loadScope>, now: number) {
 	let view = project(scope);
 	const added: CutRecord[] = [];
 	for (let pass = 0; pass < 8; pass++) {
-		const { cut, chunk } = nextStep(view, now);
-		if (!cut) return { view, added, chunk };
-		const next = project({ ...scope, cuts: [...view.cuts, cut] });
+		const { cuts, chunk } = nextStep(view, now);
+		if (!cuts) return { view, added, chunk };
+		const next = project({ ...scope, cuts: [...view.cuts, ...cuts] });
 		if (next.tokens.total >= view.tokens.total) break;
-		added.push({ ...cut, tokensAfter: next.tokens.total });
+		const after = next.tokens.total;
+		added.push(...cuts.map((cut, i) => (i === cuts.length - 1 ? { ...cut, tokensAfter: after } : cut)));
 		view = next;
 	}
 	return { view, added };
 }
-export function render(messages: readonly Message[], { order, raw, shown, handoff }: View): Message[] {
+export function render(messages: readonly Message[], { order, raw, shown, handoff, inserts }: View): Message[] {
 	const output: Message[] = [];
 	let inserted = false;
 	// Calls the view dropped. Their results must go too, also synthetic errors that have no log entry.
@@ -143,6 +254,8 @@ export function render(messages: readonly Message[], { order, raw, shown, handof
 			output.push({ role: "user", timestamp: handoff.timestamp, content: handoff.handoffText });
 			inserted = true;
 		}
+		const replacement = id === null ? undefined : inserts.get(id);
+		if (replacement) output.push({ role: "user", timestamp: replacement.cut.timestamp, content: replacement.text });
 		const gone = id !== null && !visible.has(id);
 		if (message.role === "assistant")
 			for (const block of message.content)

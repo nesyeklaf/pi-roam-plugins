@@ -170,6 +170,8 @@ it("saves the attempt before it calls a listed second model, and calls none afte
 			];
 			const chunk = { entries, chapters: [], protectedTailIds: new Set<string>(), flush: true };
 			const config = resolveConfig({ historian: { modelByProvider: { [ref.provider]: ["second"] } } });
+			// The engine stops a job whose historian settings are no longer the current ones.
+			engine.config = config;
 			// Already a known candidate: only the save before the call writes now.
 			state.log = { ...state.log, candidate: "1" };
 			engine.schedule(state, conv, models, model, { ...chunk, config, cal: createCalibration() });
@@ -209,6 +211,7 @@ const PROMPT_SECRET = "SECRET-PROMPT-7f3a";
 const ERROR_SECRET = "SECRET-ERROR-91bc";
 const CARD_SECRET = "SECRET-ANSWER-55de";
 const SMALL = {
+	fallbackCutRatio: 0.7,
 	defaultMaxContextTokens: 40_000,
 	tailTokens: 500,
 	tailTurns: 1,

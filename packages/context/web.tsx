@@ -1,3 +1,4 @@
+import type { Context } from "@earendil-works/pi-roam/v1";
 import { defineFacet, Translations } from "@earendil-works/pi-roam/v1";
 import type { ConversationKey } from "@earendil-works/pi-roam/v1/harness";
 import {
@@ -21,7 +22,16 @@ import {
 } from "@earendil-works/pi-roam/v1/web/transcript";
 import { useEffect, useState } from "react";
 import { ContextTools, SWITCHES } from "./contract.ts";
-import { Inspector, type Status, Stop, type StopReason } from "./own.ts";
+import {
+	Inspector,
+	type Rule,
+	type RuleChange,
+	type RuleRejection,
+	type Rules,
+	type Status,
+	Stop,
+	type StopReason,
+} from "./own.ts";
 import css from "./pane.module.css";
 import { contextPlugin } from "./plugin.ts";
 import { HistorianModels, settingsMessages } from "./settings-page.tsx";
@@ -56,6 +66,30 @@ const messages = contextPlugin.messages({
 		attempts: "Calls",
 		charged: "Reported usage",
 		chargedNote: "Totals for this conversation. Calls without reported usage add no tokens.",
+		"replaced_step-replace": (from: string, to: string) => `Entries ${from}–${to} replaced by their summary`,
+		"replaced_step-release": (from: string, to: string) =>
+			`Entries ${from}–${to} shortened, not known to be finished`,
+		archived: "Archived chapters",
+		archivedLine: (id: string, from: string, to: string) => `${id} · entries ${from}–${to}`,
+		rules: "Standing rules",
+		rulesNote: "Sent with every request. The model adds rules from your messages; you can change them here.",
+		rulesSize: (used: string, limit: string) => `Size: ${used} of ${limit} tokens`,
+		noRules: "No rules yet.",
+		byUser: "You",
+		byModel: "Model",
+		source: (entry: string) => `Source: entry ${entry}`,
+		newRule: "New rule",
+		addRule: "Add rule",
+		ruleText: "Rule text",
+		edit: "Edit",
+		save: "Save",
+		cancel: "Cancel",
+		remove: "Remove",
+		"stop_rules-full":
+			"Pi Context did not add a standing rule: the list is full. Remove or shorten a rule in the Pi Context pane.",
+		rejected_full: "Not saved: the list would exceed its limit. Shorten or remove a rule first.",
+		rejected_empty: "Not saved: the rule is empty.",
+		rejected_gone: "Not saved: this rule was changed or removed in the meantime. The list is now up to date.",
 		off_models:
 			"The historian is off: the model list in the settings is unreadable or invalid. Correct it in the Pi Context settings.",
 		since: "Counted since",
@@ -131,6 +165,34 @@ const messages = contextPlugin.messages({
 		attempts: "Aufrufe",
 		charged: "Gemeldeter Verbrauch",
 		chargedNote: "Summen für dieses Gespräch. Aufrufe ohne gemeldeten Verbrauch zählen keine Tokens.",
+		"replaced_step-replace": (from: string, to: string) =>
+			`Einträge ${from}–${to} durch ihre Zusammenfassung ersetzt`,
+		"replaced_step-release": (from: string, to: string) =>
+			`Einträge ${from}–${to} gekürzt, nicht als abgeschlossen bekannt`,
+		archived: "Archivierte Kapitel",
+		archivedLine: (id: string, from: string, to: string) => `${id} · Einträge ${from}–${to}`,
+		rules: "Feste Regeln",
+		rulesNote:
+			"Werden mit jeder Anfrage gesendet. Das Modell legt Regeln aus deinen Nachrichten an; hier kannst du sie ändern.",
+		rulesSize: (used: string, limit: string) => `Größe: ${used} von ${limit} Tokens`,
+		noRules: "Noch keine Regeln.",
+		byUser: "Du",
+		byModel: "Modell",
+		source: (entry: string) => `Quelle: Eintrag ${entry}`,
+		newRule: "Neue Regel",
+		addRule: "Regel hinzufügen",
+		ruleText: "Regeltext",
+		edit: "Bearbeiten",
+		save: "Speichern",
+		cancel: "Abbrechen",
+		remove: "Entfernen",
+		"stop_rules-full":
+			"Pi Context hat keine feste Regel hinzugefügt: Die Liste ist voll. Entferne oder kürze eine Regel im Pi-Context-Bereich.",
+		rejected_full:
+			"Nicht gespeichert: Die Liste würde ihre Grenze überschreiten. Kürze oder entferne zuerst eine Regel.",
+		rejected_empty: "Nicht gespeichert: Die Regel ist leer.",
+		rejected_gone:
+			"Nicht gespeichert: Diese Regel wurde inzwischen geändert oder entfernt. Die Liste ist jetzt aktuell.",
 		off_models:
 			"Der Historian ist aus: die Modellliste in den Einstellungen ist nicht lesbar oder ungültig. Korrigiere sie in den Pi-Context-Einstellungen.",
 		since: "Gezählt seit",
@@ -187,11 +249,134 @@ export function Pane({ session, conversation }: Pick<SidePartProps<undefined>, "
 	if (hold.kind === "loading") return <p>{t("loading")}</p>;
 	if (hold.kind === "unavailable") return <NotAvailable />;
 	if (hold.kind === "failed") return <ErrorLine text={hold.error} />;
-	const api = hold.held.can.configure;
-	return api ? (
-		<Report key={`${session}-${conversation}`} api={api} conversation={conversation} />
-	) : (
-		<p>{t("editor")}</p>
+	const { read, configure } = hold.held.can;
+	const key = `${session}-${conversation}`;
+	if (configure) return <Report key={key} api={configure} conversation={conversation} />;
+	if (!read) return <p>{t("editor")}</p>;
+	return (
+		<div className={css.pane}>
+			<StandingRules key={key} api={read} conversation={conversation} revision={0} />
+		</div>
+	);
+}
+/** The rules the model gets with every request. Without `edit` the list is read-only. */
+function StandingRules({
+	api,
+	edit,
+	conversation,
+	revision,
+}: {
+	api: Access<typeof Inspector, "read"> | Access<typeof Inspector, "configure">;
+	edit?: Access<typeof Inspector, "configure"> | undefined;
+	conversation: ConversationKey;
+	revision: number;
+}) {
+	const { t } = useMessages(messages);
+	const { overlap, run, pending, error } = useAction(api);
+	const [data, set] = useState<Rules>();
+	const [rejected, reject] = useState<RuleRejection>();
+	const [added, setAdded] = useState("");
+	const [editing, setEditing] = useState<Pick<Rule, "id" | "text">>();
+	useEffect(() => {
+		let alive = true;
+		void revision;
+		void overlap((ctx) => api.rules({ conversation }, ctx)).then((r) => {
+			if (alive && r.kind === "done") set(r.value as Rules);
+		});
+		return () => {
+			alive = false;
+		};
+	}, [api, conversation, revision, overlap]);
+	// True once saved, so that a rejected text stays in its field.
+	const change = async (call: (ctx: Context) => Promise<unknown>) => {
+		reject(undefined);
+		const r = await run(call);
+		if (r.kind !== "done") return false;
+		const next = r.value as RuleChange;
+		set(next);
+		reject(next.rejected);
+		return !next.rejected;
+	};
+	if (!data) return error ? <ErrorLine text={error} /> : null;
+	const n = (v: number) => v.toLocaleString();
+	return (
+		<section>
+			<strong>{t("rules")}</strong>
+			<small className={css.block}>{t("rulesNote")}</small>
+			<small className={css.block}>{t("rulesSize", n(data.used), n(data.limit))}</small>
+			{error && <ErrorLine text={error} />}
+			{rejected && <ErrorLine text={t(`rejected_${rejected}`)} />}
+			{!data.rules.length && <p>{t("noRules")}</p>}
+			<ul>
+				{data.rules.map((rule) => (
+					<li key={rule.id}>
+						{editing && editing.id === rule.id ? (
+							<textarea
+								aria-label={t("ruleText")}
+								value={editing.text}
+								onChange={(e) => setEditing({ id: rule.id, text: e.target.value })}
+							/>
+						) : (
+							<div className={css.rule}>{rule.text}</div>
+						)}
+						<small>
+							{[
+								t(rule.author === "user" ? "byUser" : "byModel"),
+								rule.sourceEntryId && t("source", rule.sourceEntryId),
+							]
+								.filter(Boolean)
+								.join(" · ")}
+						</small>
+						{edit &&
+							(editing?.id === rule.id ? (
+								<div className={css.actions}>
+									<button
+										type="button"
+										disabled={pending || !editing.text.trim()}
+										onClick={async () => {
+											const { id, text } = editing;
+											if (await change((ctx) => edit.editRule({ conversation, id, text }, ctx)))
+												setEditing(undefined);
+										}}
+									>
+										{t("save")}
+									</button>
+									<button type="button" onClick={() => setEditing(undefined)}>
+										{t("cancel")}
+									</button>
+								</div>
+							) : (
+								<div className={css.actions}>
+									<button type="button" disabled={pending} onClick={() => setEditing(rule)}>
+										{t("edit")}
+									</button>
+									<button
+										type="button"
+										disabled={pending}
+										onClick={() => void change((ctx) => edit.removeRule({ conversation, id: rule.id }, ctx))}
+									>
+										{t("remove")}
+									</button>
+								</div>
+							))}
+					</li>
+				))}
+			</ul>
+			{edit && (
+				<>
+					<textarea aria-label={t("newRule")} value={added} onChange={(e) => setAdded(e.target.value)} />
+					<button
+						type="button"
+						disabled={pending || !added.trim()}
+						onClick={async () => {
+							if (await change((ctx) => edit.addRule({ conversation, text: added }, ctx))) setAdded("");
+						}}
+					>
+						{t("addRule")}
+					</button>
+				</>
+			)}
+		</section>
 	);
 }
 /** Why a request was not sent, where the person asked. The model never sees this entry. */
@@ -342,6 +527,7 @@ function Report({ api, conversation }: { api: Access<typeof Inspector, "configur
 						</div>
 						{data.warning && <p>{data.warning}</p>}
 					</section>
+					<StandingRules api={api} edit={api} conversation={conversation} revision={revision} />
 					{data.historian && <Historian historian={data.historian} />}
 					<section>
 						<strong>
@@ -350,7 +536,9 @@ function Report({ api, conversation }: { api: Access<typeof Inspector, "configur
 						{data.cuts.toReversed().map((c) => (
 							<div key={c.id}>
 								<span title={c.id}>
-									{c.trigger}
+									{(c.trigger === "step-replace" || c.trigger === "step-release") && c.from && c.to
+										? t(`replaced_${c.trigger}`, c.from, c.to)
+										: c.trigger}
 									<br />
 									{n(c.before)} → {n(c.after)}
 								</span>
@@ -364,6 +552,18 @@ function Report({ api, conversation }: { api: Access<typeof Inspector, "configur
 							</div>
 						))}
 					</section>
+					{!!data.archived?.length && (
+						<details>
+							<summary>
+								{t("archived")} ({data.archived.length})
+							</summary>
+							<ul>
+								{data.archived.map((chapter) => (
+									<li key={chapter.id}>{t("archivedLine", chapter.id, chapter.from, chapter.to)}</li>
+								))}
+							</ul>
+						</details>
+					)}
 					<details>
 						<summary>
 							{t("hiddenIds")} ({data.hidden})

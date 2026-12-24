@@ -9,63 +9,95 @@ import type {
 	Tx,
 } from "@earendil-works/pi-roam/v1/worker";
 import { extractNestedCalls } from "./read.ts";
+import { emptyRules, isRules, type RulesRecord, rulesRecord } from "./rules.ts";
 import { foldNotebook } from "./tools.ts";
-import type { ChapterCard, CutRecord, LogEntry, NotebookRecord, ToolCallRef, UndoRecord } from "./types.ts";
+import type {
+	ChapterCard,
+	CutRecord,
+	LogEntry,
+	NotebookRecord,
+	StepMarkRecord,
+	ToolCallRef,
+	UndoRecord,
+} from "./types.ts";
 import { PI_CONTEXT_SCHEMA_VERSION as VERSION } from "./types.ts";
 
 // Only bookkeeping is appended. No model contribution, edit or native head marker.
-type Data = { cut: CutRecord; chapter: ChapterCard; notebook: NotebookRecord; undo: UndoRecord };
+type Data = {
+	cut: CutRecord;
+	/** A cut of a kind of its own: 0.1.0 does not read it and shows the originals. */
+	replacement: CutRecord;
+	chapter: ChapterCard;
+	notebook: NotebookRecord;
+	undo: UndoRecord;
+	step: StepMarkRecord;
+	rules: RulesRecord;
+};
 const prefix = "roamkit.context.";
 export function append<K extends keyof Data>(tx: Tx, id: ConversationId, key: K, data: Data[K]) {
 	return tx.appendEntry(id, { kind: prefix + key, data: data as unknown as JsonValue });
 }
 export function artifacts(rows: readonly EntryRecord[], head = 0) {
-	function records<K extends keyof Data>(key: K) {
+	function records<K extends keyof Data>(...keys: K[]) {
 		return rows.flatMap((row) => {
-			if (row.kind !== prefix + key || row.id <= head) return [];
+			if (!keys.some((key) => row.kind === prefix + key) || row.id <= head) return [];
 			const item = row.data as unknown as Data[K];
 			return item?.version === VERSION ? [item] : [];
 		});
 	}
 	return {
-		cuts: records("cut"),
+		cuts: records("cut", "replacement"),
+		marks: records("step"),
 		chapters: records("chapter"),
 		undone: new Set(records("undo").map((u) => u.undoneCutId)),
 		notebook: foldNotebook(records("notebook")),
+		rules: records("rules").findLast(isRules),
 	};
 }
 const isNotebook = (row: EntryRecord) =>
 	row.kind === `${prefix}notebook` && foldNotebook([row.data as unknown as NotebookRecord]).updatedAt !== null;
 /** A native compaction leaves the notebook behind its head marker; `reset` and handoff start at themselves. */
 const lostNotebook = (marker: EntryRecord | undefined) => marker?.head !== undefined && marker.head !== marker.id;
+const isRulesRow = (row: EntryRecord) => row.kind === `${prefix}rules` && isRules(row.data);
 /**
- * `conv.context()` with the notebook carried across native compaction. Use it wherever the notebook is read.
- * The newest record since the last reset is appended again after the compaction, as an ordinary v2 record, so 0.1
- * reads it too. Without one an empty record is appended, so history is scanned once per compaction.
+ * `conv.context()` with the notebook and the standing rules carried across native compaction. Use it wherever either is
+ * read. The newest record since the last reset is appended again after the compaction, as an ordinary v2 record, so 0.1
+ * reads the notebook too. Without one an empty record is appended, so history is scanned once per compaction.
  */
 export async function contextWithNotebook(conv: Conversation, ctx: Context): Promise<ContextView> {
 	const view = await conv.context(ctx);
 	const head = view.head;
-	if (!head || !lostNotebook(head) || view.entries.some((row) => row.id > head.id && isNotebook(row))) return view;
+	const carried = (test: (row: EntryRecord) => boolean) => view.entries.some((row) => row.id > head!.id && test(row));
+	if (!head || !lostNotebook(head) || (carried(isNotebook) && carried(isRulesRow))) return view;
 	// One transaction: a reset cannot land between the scan and the append and leak the old notebook past it.
 	await conv.commit(async (tx) => {
 		const marker = await tx.latestHeadMarker(conv.id);
 		if (!marker || !lostNotebook(marker)) return;
+		let notebook: EntryRecord | undefined;
+		let rules: EntryRecord | undefined;
 		let cursor: Cursor | undefined;
-		let found: NotebookRecord | undefined;
 		do {
 			const page = await tx.scanEntries({ conversationId: conv.id, order: "descending" }, 128, cursor);
-			const row = page.items.find((row) => row.head === row.id || isNotebook(row));
-			if (row) {
-				if (isNotebook(row)) {
-					if (row.id > marker.id) return;
-					found = row.data as unknown as NotebookRecord;
-				}
-				break;
-			}
 			cursor = page.next;
-		} while (cursor);
-		await append(tx, conv.id, "notebook", found ?? { version: VERSION, timestamp: 0, content: "" });
+			for (const row of page.items) {
+				if (row.head === row.id) cursor = undefined;
+				else if (!notebook && isNotebook(row)) notebook = row;
+				else if (!rules && isRulesRow(row)) rules = row;
+				if (row.head === row.id || (notebook && rules)) break;
+			}
+		} while (cursor && !(notebook && rules));
+		if (!notebook || notebook.id < marker.id)
+			await append(
+				tx,
+				conv.id,
+				"notebook",
+				(notebook?.data as NotebookRecord | undefined) ?? { version: VERSION, timestamp: 0, content: "" },
+			);
+		// Shown right after the summary, where the prefix changes anyway.
+		if (!rules || rules.id < marker.id) {
+			const record = (rules?.data as RulesRecord | undefined) ?? { ...rulesRecord(emptyRules), timestamp: 0 };
+			await append(tx, conv.id, "rules", { ...record, at: marker.head! });
+		}
 	}, ctx);
 	return conv.context(ctx);
 }
@@ -146,13 +178,23 @@ export function bind(view: ContextView, messages: readonly Message[]) {
 	return { entries, order, overheadChars };
 }
 // Raw history is loaded only for explicit tools, never in the request hot path.
-export async function history(conv: Conversation, ctx: Context) {
+/** `chapters` adds each chapter of the branch under its ID, for reading only: it is a summary, not original text. */
+export async function history(conv: Conversation, ctx: Context, chapters = false) {
 	let cursor: Cursor | undefined;
 	const log: LogEntry[] = [];
 	const calls = new Map<string, ToolCallRef>();
 	do {
 		const page = await conv.entries({ order: "ascending" }, 128, cursor, ctx);
-		for (const row of page.items)
+		for (const row of page.items) {
+			const card = row.data as unknown as ChapterCard;
+			if (chapters && row.kind === `${prefix}chapter` && card?.version === VERSION)
+				log.push({
+					id: card.id,
+					parentId: null,
+					timestamp: card.timestamp,
+					kind: "other",
+					text: `Chapter summary of entries ${card.fromEntryId} to ${card.toEntryId}. Read those entries for the original text.\n${card.text}`,
+				});
 			row.model?.forEach((m, i) => {
 				if (
 					m.role === "system" ||
@@ -162,6 +204,7 @@ export async function history(conv: Conversation, ctx: Context) {
 					return;
 				log.push(entry(idOf(row, i), m, calls));
 			});
+		}
 		cursor = page.next;
 	} while (cursor);
 	return log;

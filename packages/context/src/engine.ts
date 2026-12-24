@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { BACKGROUND_CONTEXT, type Context } from "@earendil-works/pi-roam/v1";
 import type {
 	Api,
@@ -17,7 +18,7 @@ import type {
 } from "@earendil-works/pi-roam/v1/worker";
 import { LiveDoc } from "@earendil-works/pi-roam/v1/worker";
 import type { OpenHarness } from "@earendil-works/pi-roam/v1/worker/harness";
-import { type Status, Stop, type StopReason } from "../own.ts";
+import { type RuleChange, type Rules, type Status, Stop, type StopReason } from "../own.ts";
 import {
 	assess,
 	type Counter,
@@ -29,16 +30,41 @@ import {
 	summaryRequestBound,
 } from "./budget.ts";
 import { BackgroundHistorian, type ChunkInput, modelFamily, selectNextChapterChunk } from "./historian.ts";
-import { append, artifacts, contextWithNotebook } from "./log.ts";
+import { append, artifacts, bind, contextWithNotebook } from "./log.ts";
 import type { ContextConfigInput } from "./policy.ts";
 import * as policy from "./policy.ts";
 import { commitAt, emptyLog, loadLog, saveLog, sentChapters, withEvent, withUsed } from "./record.ts";
+import {
+	cite,
+	emptyRules,
+	modelRule,
+	type RuleOutcome,
+	type RuleRequest,
+	type RuleState,
+	rulesRecord,
+	ruleTokens,
+	type UserChange,
+	userMessages,
+	userRule,
+	withRules,
+} from "./rules.ts";
+import { hiddenBy, stepState } from "./steps.ts";
 import { stopTask } from "./stop.ts";
 import { applyNotebookAction } from "./tools.ts";
-import { type ContextConfig, type TokenCalibration, PI_CONTEXT_SCHEMA_VERSION as version } from "./types.ts";
-import { advance, loadScope, project, render } from "./view.ts";
+import {
+	type ChapterCard,
+	type ContextConfig,
+	type CutRecord,
+	type LogEntry,
+	type StepMarkRecord,
+	type TokenCalibration,
+	PI_CONTEXT_SCHEMA_VERSION as version,
+} from "./types.ts";
+import { advance, loadScope, project, render, type View } from "./view.ts";
 
 type ModelInfo = Pick<Model<Api>, "id" | "provider" | "contextWindow">;
+/** The tail a forced pass keeps, longest first, as shares of its lowered budget. */
+const TAIL_SHARES = [0.7, 0.55, 0.4, 0.3, 0.2, 0.1];
 /** What the hook API carries beyond its v1 type: it is the task runtime. */
 type Runtime = HookApi & { readonly settings?: { readonly stream?: OutputOptions } };
 const keyOf = (m: ModelInfo) => `${m.provider}/${m.id}`;
@@ -101,6 +127,46 @@ class State {
 		this.epoch++;
 		this.historian.abort();
 	}
+}
+export interface StepRequest {
+	readonly title: string;
+	readonly state: "completed" | "open";
+	readonly from?: string | undefined;
+	readonly to?: string | undefined;
+	readonly correction?: string | undefined;
+}
+/**
+ * The entries a step mark covers. Without IDs: an earlier range of the same title, else the work since the latest user
+ * message. Where it could reach other work, it takes less, which keeps originals.
+ */
+function stepRange(
+	entries: readonly LogEntry[],
+	marks: readonly StepMarkRecord[],
+	chapters: readonly ChapterCard[],
+	{ title, state, from, to }: StepRequest,
+) {
+	const at = (id: string) => entries.findIndex((entry) => entry.id === id);
+	const range = (a: number, b: number) => {
+		const [first, last] = [entries[a], entries[b]];
+		if (!first || !last || a > b)
+			throw new Error("from and to must be entry IDs of this conversation, in order; history_search returns them.");
+		return { fromEntryId: first.id, toEntryId: last.id };
+	};
+	if (from !== undefined || to !== undefined) return range(at(from ?? to!), at(to ?? from!));
+	// The message that holds this call is not part of the step.
+	const calling = entries.findLastIndex((entry) => entry.toolCalls?.length);
+	const end = Math.max(0, (calling < 0 ? entries.length : calling) - 1);
+	const titled = (step: { title?: string }) => step.title?.trim().toLowerCase() === title.trim().toLowerCase();
+	const mark = marks.findLastIndex(titled);
+	const earlier = marks[mark] ?? chapters.flatMap((card) => card.steps ?? []).findLast(titled);
+	const [a, b] = earlier ? [at(earlier.fromEntryId), at(earlier.toEntryId)] : [-1, -1];
+	if (a >= 0 && b >= 0) {
+		// Reopening takes the step as it was. Completing extends it only while no other step was reported since.
+		if (state === "open") return range(a, b);
+		if (earlier?.state === "open" && marks.slice(mark + 1).every(titled)) return range(a, Math.max(b, end));
+	}
+	const asked = entries.slice(0, end + 1).findLastIndex((entry) => entry.kind === "user");
+	return range(state === "open" || asked < 0 ? end : asked, end);
 }
 export class Engine {
 	readonly settings = settings();
@@ -194,27 +260,39 @@ export class Engine {
 				view: context,
 				counter: this.counter,
 				density: state.density.get(key),
-				render: (then) =>
-					render(then.messages, project(loadScope(then, then.messages, model, config, false, cal, cwd))),
+				render: (then) => {
+					const view = project(loadScope(then, then.messages, model, config, false, cal, cwd));
+					return withRules(render(then.messages, view), then.messages, view.order, then);
+				},
 			});
-		const run = (input: typeof scope) => {
-			const result = advance(input, now);
-			const output = render(messages, result.view);
-			return { ...result, output, check: check(output), limit };
+		const settle = (view: View, added: CutRecord[], chunk?: ChunkInput) => {
+			const output = withRules(render(messages, view), messages, view.order, context);
+			return { view, added, chunk, output, check: check(output), limit };
 		};
-		const first = run(scope);
+		const unforced = advance(scope, now);
+		const first = settle(unforced.view, unforced.added, unforced.chunk);
 		if (first.check.fits) return first;
 		// Real pressure, for reductions that wait for it: a forced budget is small because the request could not be
 		// verified, not because it is full. A provider count or a tokenizer says it is, the bound does not.
 		const trusted = first.check.source === "counter" || first.check.source === "provider-usage";
 		const realPressure = Math.max(first.view.tokens.total, trusted ? first.check.tokens : 0) / scope.maxContext;
 		// Too large although the estimate may be low: reduce again for a budget smaller by the same factor, which,
-		// unlike a changed density per character, also counts images.
+		// unlike a changed density per character, also counts images. The longest tail that passes wins.
 		const factor = Math.min(1, first.view.tokens.total / first.check.tokens);
 		const maxContext = Math.floor(Math.min(scope.maxContext, limit) * factor);
-		const input = { ...scope, maxContext, realPressure };
-		const forced = run(input);
-		return forced.check.fits ? forced : first;
+		for (const tailShare of TAIL_SHARES) {
+			const input = { ...scope, maxContext, realPressure, tailShare };
+			const forced = advance(input, now);
+			// No more than it takes: the cuts in the order they were planned, so a prune before any handoff.
+			for (let n = 1; n < forced.added.length; n++) {
+				const added = forced.added.slice(0, n);
+				const fewer = settle(project({ ...input, cuts: [...scope.cuts, ...added] }), added, forced.chunk);
+				if (fewer.check.fits) return fewer;
+			}
+			const all = settle(forced.view, forced.added, forced.chunk);
+			if (all.check.fits) return all;
+		}
+		return first;
 	}
 	/**
 	 * `beforeRequest`. Returns only a checked request. Every other path evaluates once more and then ends the generation:
@@ -307,7 +385,7 @@ export class Engine {
 			});
 			if (!check.fits) return "too-large";
 			const write = async (tx: Tx) => {
-				for (const cut of added) await append(tx, conv.id, "cut", cut);
+				for (const cut of added) await append(tx, conv.id, cut.kind === "replacement" ? "replacement" : "cut", cut);
 			};
 			// Also without cuts: a reset or compaction since the read leaves the checked messages behind.
 			if (!(await commitAt(conv, head, write, ctx))) return "history-changed";
@@ -477,7 +555,9 @@ export class Engine {
 				onBudget: () =>
 					state.serialize(async () => {
 						if (!valid()) return;
-						if (!(await current())) return state.stop();
+						// A backlog must not go on with a model list the person has changed since.
+						const changed = !isDeepStrictEqual(this.config.historian, input.config.historian);
+						if (changed || !(await current())) return state.stop();
 						await saveLog(conv, state.log, state.historian.budget, ctx);
 					}),
 				onEvent: (event) => {
@@ -519,7 +599,24 @@ export class Engine {
 		const visible = new Set(view.raw.map((e) => e.id));
 		for (const p of view.pruned) visible.delete(p.entryId);
 		const hidden = view.entries.filter((e) => !visible.has(e.id));
+		// A chapter that a handoff or replacement names, but whose text neither holds, is only listed in its index.
+		const replaced = [...view.inserts.values()];
+		const summaries = [view.handoff?.handoffText ?? "", ...replaced.map((insert) => insert.text)];
+		const named = new Set(
+			[view.handoff, ...replaced.map((insert) => insert.cut)].flatMap((cut) => cut?.chapterIds ?? []),
+		);
+		const archived = view.chapters
+			.filter((card) => named.has(card.id) && !summaries.some((text) => text.includes(card.text)))
+			.map((card) => ({ id: card.id, from: card.fromEntryId, to: card.toEntryId }));
+		// A replacement of a step that was reopened no longer applies to the request, so it is not listed.
+		const { done } = stepState(view.entries, view.chapters, view.marks);
+		const reopened = (cut: CutRecord) =>
+			cut.kind === "replacement" &&
+			cut.trigger === "step-replace" &&
+			!view.undone.has(cut.id) &&
+			[...hiddenBy(view.entries, [cut]).values()].flat().some((i) => !done.has(i));
 		return {
+			archived,
 			stop: state.stopped,
 			model: model.id,
 			max: view.maxContext,
@@ -533,13 +630,16 @@ export class Engine {
 				.slice(-50)
 				.reverse()
 				.map((e) => e.id),
-			cuts: view.cuts.map((c) => ({
-				id: c.id,
-				before: c.tokensBefore,
-				after: c.tokensAfter,
-				trigger: c.trigger,
-				undone: view.undone.has(c.id),
-			})),
+			cuts: view.cuts
+				.filter((c) => !reopened(c))
+				.map((c) => ({
+					id: c.id,
+					before: c.tokensBefore,
+					after: c.tokensAfter,
+					trigger: c.trigger,
+					undone: view.undone.has(c.id),
+					...(c.kind === "replacement" && { from: c.fromEntryId, to: c.toEntryId }),
+				})),
 			running: !!state.historian.inFlight,
 			warning: this.settings.warning || state.warning,
 			historian: {
@@ -554,6 +654,75 @@ export class Engine {
 				used: state.log.used,
 			},
 		};
+	}
+	/** The current rules, as the pane lists them. */
+	async rules(conv: Conversation, ctx: Context): Promise<Rules> {
+		const view = await contextWithNotebook(conv, ctx);
+		return this.listed(artifacts(view.entries, view.head?.id).rules ?? emptyRules);
+	}
+	listed({ rules }: RuleState): Rules {
+		return {
+			rules: rules.map(({ id, text, author, sourceEntryId }) => ({ id, text, author, sourceEntryId })),
+			used: ruleTokens(rules),
+			limit: this.config.rulesMaxTokens,
+		};
+	}
+	/** One change at a time, saved only on the branch it was made from. */
+	changeRules<T extends { state?: RuleState }>(
+		conv: Conversation,
+		ctx: Context,
+		change: (current: RuleState) => T | Promise<T>,
+	) {
+		return this.state(conv.id).serialize(async () => {
+			const view = await contextWithNotebook(conv, ctx);
+			const current = artifacts(view.entries, view.head?.id).rules ?? emptyRules;
+			const outcome = await change(current);
+			const { state } = outcome;
+			if (
+				state &&
+				!(await commitAt(conv, view.head?.id, (tx) => append(tx, conv.id, "rules", rulesRecord(state)), ctx))
+			)
+				throw new Error("The conversation was reset or compacted meanwhile. Repeat the change.");
+			return { ...outcome, rules: state ?? current };
+		});
+	}
+	/** The model's change through its tool. */
+	async modelRules(conv: Conversation, request: RuleRequest, ctx: Context) {
+		const outcome = await this.changeRules<RuleOutcome>(conv, ctx, async (current) =>
+			modelRule(current, request, await userMessages(conv, ctx), this.config.rulesMaxTokens),
+		);
+		if (outcome.full) await this.record(this.state(conv.id), conv.id, "rules-full", ctx);
+		return outcome.text;
+	}
+	/** A person's change in the pane. */
+	async userRules(conv: Conversation, change: UserChange, ctx: Context): Promise<RuleChange> {
+		const { rules, rejected } = await this.changeRules(conv, ctx, async (current) => {
+			const latest = (await conv.entries({}, 1, undefined, ctx)).items[0]?.id ?? 0;
+			return userRule(current, change, latest, this.config.rulesMaxTokens);
+		});
+		return { ...this.listed(rules), rejected };
+	}
+	/** The model reports a work step as completed or open, which decides what a later reduction may replace. */
+	async step(conv: Conversation, request: StepRequest, ctx: Context) {
+		return this.state(conv.id).serialize(async () => {
+			const view = await contextWithNotebook(conv, ctx);
+			const { marks, chapters } = artifacts(view.entries, view.head?.id);
+			const { correction, state: status } = request;
+			if (correction !== undefined && !cite(correction, await userMessages(conv, ctx)))
+				throw new Error("correction must quote a user message exactly or give its entry ID.");
+			const range = stepRange(bind(view, view.messages).entries, marks, chapters, request);
+			const mark: StepMarkRecord = {
+				version,
+				timestamp: Date.now(),
+				...range,
+				state: status,
+				source: correction === undefined ? "model" : "user",
+				title: request.title,
+			};
+			if (!(await commitAt(conv, view.head?.id, (tx) => append(tx, conv.id, "step", mark), ctx)))
+				throw new Error("The conversation was reset or compacted meanwhile. Repeat the step call.");
+			return `Step "${request.title}" is ${status}: entries ${range.fromEntryId} to ${range.toEntryId}.`;
+		});
 	}
 	async undo(conv: Conversation, id: string, ctx: Context) {
 		return this.state(conv.id).serialize(async () => {
