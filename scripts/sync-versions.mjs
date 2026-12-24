@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { packages, text } from "./packages.mjs";
 
@@ -8,5 +9,9 @@ for (const { dir, pkg, plugin } of packages()) {
 	const notes = text(changelog).replace(/^## (\d+\.\d+\.\d+\S*)$/gm, "## [$1]");
 	if (!notes.includes(`## [${pkg.version}]`)) throw new Error(`${dir}: missing release notes`);
 	writeFileSync(changelog, notes);
-	writeFileSync(`${dir}/plugin.json`, `${JSON.stringify({ ...plugin, version: pkg.version }, null, "\t")}\n`);
+	// Keep the checked-in formatting, including inline arrays in the manifest.
+	const file = `${dir}/plugin.json`;
+	const updated = text(file).replace(/("version"\s*:\s*)"[^"]+"/, (_, prefix) => prefix + JSON.stringify(pkg.version));
+	assert.deepEqual(JSON.parse(updated), { ...plugin, version: pkg.version });
+	writeFileSync(file, updated);
 }

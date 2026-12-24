@@ -2,9 +2,11 @@
 
 Three independent plugins for [Pi Roam](https://docs.earendil.com/pi/latest/roam). Install only the ones you want. These are not Pi CLI extensions.
 
-**Not yet published to npm.** Use a local checkout for now. Already using the old folder layout? Follow the [migration guide](https://github.com/nesyeklaf/pi-roam-plugins/blob/main/docs/migration.md) before updating.
+Already using the old folder layout? Follow the [migration guide](https://github.com/nesyeklaf/pi-roam-plugins/blob/main/docs/migration.md) before updating.
 
 ## [Fork from here](https://github.com/nesyeklaf/pi-roam-plugins/tree/main/packages/fork)
+
+[@nesyeklaf/pi-roam-fork](https://www.npmjs.com/package/@nesyeklaf/pi-roam-fork)
 
 Try a different follow-up in a **private session**. The original conversation stays intact. Both sessions share the same files.
 
@@ -12,11 +14,15 @@ Try a different follow-up in a **private session**. The original conversation st
 
 ## [Edit Message](https://github.com/nesyeklaf/pi-roam-plugins/tree/main/packages/edit-message)
 
+[@nesyeklaf/pi-roam-edit-message](https://www.npmjs.com/package/@nesyeklaf/pi-roam-edit-message)
+
 Revise your own prompt in the native composer. Abort keeps your draft and history. Send changes the active branch **for everyone** in the session.
 
 [![A prompt open for editing in the native composer with Abort and Send controls](https://raw.githubusercontent.com/nesyeklaf/pi-roam-plugins/main/packages/edit-message/assets/screenshot.png)](https://github.com/nesyeklaf/pi-roam-plugins/tree/main/packages/edit-message)
 
 ## [Copy session link](https://github.com/nesyeklaf/pi-roam-plugins/tree/main/packages/session-link)
+
+[@nesyeklaf/pi-roam-session-link](https://www.npmjs.com/package/@nesyeklaf/pi-roam-session-link)
 
 Copy a link from the Coding sidebar **without opening the session**. The link does not grant access.
 
@@ -25,6 +31,16 @@ Copy a link from the Coding sidebar **without opening the session**. The link do
 ## Install
 
 Tested with Pi Roam 1.11.0. All three packages target `^1.11.0`. Run the commands as a Pi owner with Pi Roam running. Choose one source per plugin. If you use `david.edit-message`, [disable it first](https://github.com/nesyeklaf/pi-roam-plugins/tree/main/packages/edit-message#switching-from-davidedit-message) to avoid two pencil actions.
+
+### npm (recommended)
+
+Run one command per plugin. No checkout is required.
+
+```sh
+pi-roam plugin install npm:@nesyeklaf/pi-roam-fork
+pi-roam plugin install npm:@nesyeklaf/pi-roam-edit-message
+pi-roam plugin install npm:@nesyeklaf/pi-roam-session-link
+```
 
 ### Local checkout
 
@@ -39,16 +55,6 @@ From the repository root, run only the lines you need. Keep the checkout in plac
 pi-roam plugin install ./packages/fork
 pi-roam plugin install ./packages/edit-message
 pi-roam plugin install ./packages/session-link
-```
-
-### npm (pending publication)
-
-After each package’s first release, install it directly without a checkout:
-
-```sh
-pi-roam plugin install npm:@nesyeklaf/pi-roam-fork
-pi-roam plugin install npm:@nesyeklaf/pi-roam-edit-message
-pi-roam plugin install npm:@nesyeklaf/pi-roam-session-link
 ```
 
 ## Updates
