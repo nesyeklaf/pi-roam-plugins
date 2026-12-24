@@ -98,7 +98,7 @@ Set `"enabled": false` to prevent all additional calls. If the file cannot be re
 
 ## Return to an earlier version
 
-0.1.0 can reopen a session that this version worked in. Load the 0.1.0 source in Plugins under the same plugin and reload. Entries stay as they are. Cuts, undone cuts, chapters, handoffs, notes and original output remain usable; 0.1.0 ignores stop and historian records.
+0.1.0 can reopen a session that this version worked in. Load the 0.1.0 source in Plugins under the same plugin and reload. Entries stay as they are. Cuts, undone cuts, chapters, handoffs, notes and original output remain usable; 0.1.0 ignores stop and historian records. It also ignores step records, step replacements and standing rules, including rules you added in the side pane: it shows the original entries of replaced steps and does not send your rules. They are back when you return to this version.
 
 Before you switch:
 
@@ -111,6 +111,12 @@ To repeat the version change in a test harness with a scripted provider, give th
 
 ```sh
 node scripts/version-change.mjs <0.1.0-source> [--host <build directory>] [--ref <git ref>]
+```
+
+`scripts/long-session.mjs` runs 600 rounds with a scripted provider and checks every main request:
+
+```sh
+node scripts/long-session.mjs <claude|gpt>-<working|disabled|failing> [--host <build directory>] [--ref <git ref>]
 ```
 
 ## Install and develop

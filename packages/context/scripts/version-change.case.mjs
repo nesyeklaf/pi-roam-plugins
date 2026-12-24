@@ -6,9 +6,11 @@ import { join } from "node:path";
 import { it } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
-import { BACKGROUND_CONTEXT as ctx } from "@earendil-works/pi-roam/v1";
-import { TEST_MODEL_PROVIDER, testHarness, testServer } from "@earendil-works/pi-roam/v1/testing";
+import { BACKGROUND_CONTEXT as ctx, until } from "@earendil-works/pi-roam/v1";
+import { owner, TEST_MODEL_PROVIDER, testHarness, testServer } from "@earendil-works/pi-roam/v1/testing";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-roam/v1/worker";
+import { HeldThings } from "@earendil-works/pi-roam/v1/worker/harness";
+import { accounted, invalid, keyOf, listedRules, stepsBlock, textOf } from "./request.mjs";
 
 const DIR = import.meta.dirname;
 const ROOT = join(DIR, "plugin");
@@ -32,35 +34,28 @@ const CONFIG = {
 		historian: { chunkTokens: 4_000 },
 	},
 	stop: { ...off, maxContextTokens: 50 },
+	// Finished steps are replaced from 70% of a small budget; the chapter budget keeps one chapter whole.
+	steps: {
+		...never,
+		defaultMaxContextTokens: 40_000,
+		tailTokens: 500,
+		tailTurns: 1,
+		historianStartRatio: 0.2,
+		historianSwapRatio: 0.7,
+		chapterBudgetTokens: 200,
+		historian: { chunkTokens: 2_000 },
+	},
 };
+/** Below what the originals of the replaced steps need. */
+const TIGHT = 15_000;
+CONFIG.tight = { ...CONFIG.steps, defaultMaxContextTokens: TIGHT };
 const configure = (name) => writeFileSync(join(HOME, ".pi", "agent", "pi-context.json"), JSON.stringify(CONFIG[name]));
 const skip = (path) => !/[\\/](node_modules|test|\.git)$/.test(path);
 const install = (version) => {
 	rmSync(ROOT, { recursive: true, force: true });
 	cpSync(join(DIR, version), ROOT, { recursive: true, filter: skip });
 };
-const textOf = (m) =>
-	typeof m.content === "string" ? m.content : m.content.map((b) => (b.type === "text" ? b.text : "")).join("");
-
-/** What a provider would reject: calls and results that do not pair, or a request that does not start with the user. */
-function invalid(messages) {
-	const open = new Set();
-	const problems = [];
-	if (messages.find((m) => m.role !== "system")?.role !== "user") problems.push("first message is not from the user");
-	for (const m of messages) {
-		if (m.role === "toolResult") {
-			if (!open.delete(m.toolCallId)) problems.push(`result without call ${m.toolCallId}`);
-			continue;
-		}
-		if (m.role === "system") continue;
-		if (open.size) problems.push(`call without result ${[...open]}`);
-		if (m.role === "assistant") for (const b of m.content) if (b.type === "toolCall") open.add(b.id);
-	}
-	if (open.size) problems.push(`call without result ${[...open]}`);
-	return problems;
-}
-
-it("keeps cuts, undo, notebook and entries across a version change and back", async () => {
+it("keeps the session usable across a version change and back", async () => {
 	mkdirSync(join(HOME, ".pi", "agent"), { recursive: true });
 	configure("quiet");
 	install("old");
@@ -85,7 +80,7 @@ it("keeps cuts, undo, notebook and entries across a version change and back", as
 		try {
 			const seen = { main: 0, historian: 0, summary: 0, request: [] };
 			const badRequests = [];
-			let script;
+			const scripts = [];
 			let historianFailures = 0;
 			const model = (request) => {
 				const system = request.messages.find((m) => m.role === "system");
@@ -93,7 +88,9 @@ it("keeps cuts, undo, notebook and entries across a version change and back", as
 					seen.historian++;
 					if (historianFailures > 0 && historianFailures--)
 						return fauxAssistantMessage([], { stopReason: "error", errorMessage: "invalid request" });
-					return fauxAssistantMessage([fauxText(`SYNTHETIC-CARD ${seen.historian}`)]);
+					const card = `SYNTHETIC-CARD ${seen.historian} ${"detail ".repeat(80)}`;
+					const prompt = textOf(request.messages.at(-1));
+					return fauxAssistantMessage([fauxText(`${card}\n${stepsBlock(prompt)}`)]);
 				}
 				if (system && textOf(system).startsWith("You are a context summarization assistant")) {
 					seen.summary++;
@@ -102,9 +99,8 @@ it("keeps cuts, undo, notebook and entries across a version change and back", as
 				seen.main++;
 				seen.request = request.messages;
 				badRequests.push(...invalid(request.messages).map((p) => `[${phase}] ${p}`));
-				if (!script) return fauxAssistantMessage([fauxText("ok")]);
-				const code = script;
-				script = undefined;
+				const code = scripts.shift();
+				if (!code) return fauxAssistantMessage([fauxText("ok")]);
 				return fauxAssistantMessage([fauxToolCall("codemode", { code })], { stopReason: "toolUse" });
 			};
 			const ask = (content) => {
@@ -114,9 +110,9 @@ it("keeps cuts, undo, notebook and entries across a version change and back", as
 			const turn = async (content = "synthetic turn") => assert.equal((await ask(content)).status, "done");
 			const longTurn = () => turn(`synthetic turn. ${"lorem ipsum ".repeat(700)}`);
 			/** Runs `code` as a codemode script of the model and returns the tool result. */
-			const tool = async (code) => {
-				script = code;
-				await turn();
+			const tool = async (code, content) => {
+				scripts.push(code);
+				await turn(content);
 				return h.results().at(-1);
 			};
 			const call = async (name, args) => {
@@ -158,18 +154,22 @@ it("keeps cuts, undo, notebook and entries across a version change and back", as
 				assert.equal(running, version, `the ${version} source is installed: ${probe.text.slice(0, 200)}`);
 			};
 
-			const engines = {};
-			const undo = async (version, id) => {
-				if (!engines[version]) {
-					const copy = join(DIR, `engine-${version}`);
-					cpSync(join(DIR, version), copy, { recursive: true, filter: skip });
-					engines[version] = (await import(pathToFileURL(join(copy, "src", "engine.ts")).href)).Engine;
-				}
-				const opened = await h.harness(ctx);
-				const engine = new engines[version](() => opened);
-				await engine.undo(await conv(), id, ctx);
-				engine.close();
+			/** A module of one version, from a copy apart from the one the host loads. */
+			const source = async (version, file) => {
+				const copy = join(DIR, `import-${version}`);
+				cpSync(join(DIR, version), copy, { recursive: true, filter: skip });
+				return import(pathToFileURL(join(copy, file)).href);
 			};
+			/** Calls a method of the Pi panel, which the faux model cannot reach. */
+			const panel = async (version, method, ...args) => {
+				const { Engine } = await source(version, "src/engine.ts");
+				const opened = await h.harness(ctx);
+				const engine = new Engine(() => opened);
+				const result = await engine[method](await conv(), ...args, ctx);
+				engine.close();
+				return result;
+			};
+			const undo = (version, id) => panel(version, "undo", id);
 
 			/** Big tool outputs, told apart by a marker in their middle, which a stub does not keep. */
 			const marks = {};
@@ -250,6 +250,95 @@ it("keeps cuts, undo, notebook and entries across a version change and back", as
 					h.errors.map((e) => String(e.error ?? e.message ?? e).slice(0, 300)).join(" | "),
 				);
 
+			let stepNo = 0;
+			/** A finished piece of work: a big tool result, then the model's mark. */
+			const stepTurn = async () => {
+				const name = `S${++stepNo}`;
+				scripts.push(`return '${name}'+'a'.repeat(5000)+'MIDDLE-'+'${name}'+'b'.repeat(5000)`);
+				const mark = await tool(
+					`return await tools.roamkit__context__tools__step({title:'task ${name}',state:'completed'})`,
+					`${name}: synthetic task ${name}.`,
+				);
+				assert.ok(!mark.isError, mark.text);
+				const row = (await rows()).findLast(
+					(r) => r.model?.[0]?.role === "toolResult" && textOf(r.model[0]).includes(`MIDDLE-${name}`),
+				);
+				marks[name] = { entry: String(row.id), call: row.model[0].toolCallId };
+				return name;
+			};
+			const replacementOf = async (name) => {
+				const entry = Number(marks[name].entry);
+				return (await data("replacement")).find((c) => c.fromEntryId <= entry && c.toEntryId >= entry);
+			};
+			/** Work steps until three separate replacements each hide one of them. */
+			const replaceSome = async () => {
+				const names = [];
+				for (let i = 0; i < 40; i++) {
+					names.push(await stepTurn());
+					await delay(100);
+					const found = new Map();
+					for (const name of names) {
+						const replacement = !shows(name) && (await replacementOf(name));
+						if (replacement) found.set(replacement.id, { name, cut: replacement.id });
+					}
+					if (found.size >= 3) return { names, replaced: [...found.values()] };
+				}
+				throw new Error("no three replacements");
+			};
+			/** Logged messages missing from the last request that no handoff or step text accounts for. */
+			const unlabelled = async () => {
+				const view = await (await conv()).context(ctx);
+				const sent = new Set(seen.request.map(keyOf));
+				const covers = accounted(seen.request);
+				const logged = view.entries.flatMap((entry, i) => view.contributions[i].map((m) => [entry.id, m]));
+				const newest = Math.max(...logged.map(([id, m]) => (sent.has(keyOf(m)) ? id : 0)));
+				return logged
+					.filter(([id, m]) => id < newest && m.role !== "system" && !sent.has(keyOf(m)) && !covers(id))
+					.map(([id, m]) => `${m.role} ${id}`);
+			};
+			const allLabelled = async () => {
+				const found = await unlabelled();
+				check("nothing is hidden without a label", found.length === 0, found.slice(0, 5).join(", "));
+			};
+			const says = (start) => seen.request.some((m) => textOf(m).includes(start));
+			const by = await owner(server, ctx);
+			/** The Pi Context thing as the worker holds it: its switches and stored settings. */
+			const held = async () => {
+				const registry = await h.host.registry(HeldThings, ctx);
+				const things = (value) => value?.things.get("roamkit.context.tools") ?? [];
+				await until(registry, (value) => things(value)[0]?.ref.state.value.kind === "live", ctx);
+				return things(registry.value)[0];
+			};
+			const switchInspect = async (version, on) => {
+				const { ContextTools } = await source(version, "contract.ts");
+				const client = await server.client(by, ctx);
+				const { thing } = await held();
+				await client.root(async (at) => {
+					const ref = await at.get(ContextTools.contract, { workspace: h.workspace, thing });
+					await until(ref.state, (state) => state.kind === "live", at);
+					await ref.switchTool({ tool: "inspect", on }, at);
+					if (version === "new" && !on) {
+						const { provider } = (await (await conv()).agent(ctx)).model;
+						await ref.setHistorianModels({ provider, models: ["faux-1"] }, at);
+					}
+				}, ctx);
+				await until((await held()).ref.disabled, (names) => names.includes("inspect") !== on, ctx);
+			};
+			const storedModels = async () =>
+				JSON.stringify((await held()).ref.historianModels?.value?.map((l) => l.models));
+			const size = (messages = seen.request) =>
+				Math.ceil(
+					messages.reduce(
+						(total, m) =>
+							total +
+							textOf(m).length +
+							(Array.isArray(m.content) ? m.content : [])
+								.filter((b) => b.type === "toolCall")
+								.reduce((sum, b) => sum + JSON.stringify(b.arguments).length, 0),
+						0,
+					) / 4,
+				);
+
 			// 1. Old: chapter and handoff, notebook, two cuts, one undone.
 			phase = "1 old";
 			await turn();
@@ -300,6 +389,50 @@ it("keeps cuts, undo, notebook and entries across a version change and back", as
 			await turn();
 			await hasNotes("note-from-old", "note-from-new");
 			hostErrors();
+
+			// Work steps: one stays replaced, one is reopened by a correction, one replacement is undone.
+			await restart("steps");
+			const beforeSteps = (await handoffs()).length;
+			const work = await replaceSome();
+			const [finished, reopened, undone] = work.replaced;
+			check(
+				"replaced steps leave the request",
+				!shows(finished.name) && !shows(reopened.name) && !shows(undone.name),
+			);
+			check("older replaced chapters are indexed", says("Archived chapters, topic only."));
+			const correction = `the result of task ${reopened.name} is wrong`;
+			await tool(
+				`return await tools.roamkit__context__tools__step(${JSON.stringify({ title: `task ${reopened.name}`, state: "open", correction })})`,
+				`Correction: ${correction}.`,
+			);
+			await undo("new", undone.cut);
+			await turn();
+			check(
+				"reopened and undone steps are shown again, the finished one stays replaced",
+				shows(reopened.name) && shows(undone.name) && !shows(finished.name),
+				JSON.stringify([shows(finished.name), shows(reopened.name), shows(undone.name)]),
+			);
+			await allLabelled();
+			note(
+				`${(await data("replacement")).length} replacements, ${(await handoffs()).length - beforeSteps} handoffs while replacing`,
+			);
+
+			// Standing rules: one the model keeps, one edited in the panel.
+			await restart("quiet");
+			await turn("Standing rule for this test: never use cloud services.");
+			await call("rules", { source: "never use cloud services", text: "Use no cloud services." });
+			const edited = await panel("new", "userRules", { add: "Answer in German." });
+			assert.equal(edited.rejected, undefined);
+			await turn();
+			const rules = listedRules(seen.request);
+			check("both rules are listed", rules.length === 2, JSON.stringify(rules));
+
+			// Switches and settings.
+			await switchInspect("new", false);
+			const off = await tool("return await tools.roamkit__context__tools__inspect({})");
+			check("a switched off tool is refused", off.isError, off.text.slice(0, 200));
+			check("the model list is stored", (await storedModels()) === '[["faux-1"]]', await storedModels());
+			hostErrors();
 			const saved = { cuts: await cutIds(), undone: await undoneIds() };
 
 			// 3. Old again, same history epoch.
@@ -312,6 +445,24 @@ it("keeps cuts, undo, notebook and entries across a version change and back", as
 			check(
 				"applies the handoff the new version wrote",
 				seen.request.some((m) => m.content === newHandoffs.at(-1).handoffText),
+			);
+			const { replaced, names } = work;
+			check(
+				"shows the originals of all replaced steps",
+				names.every((name) => shows(name) || accounted(seen.request)(Number(marks[name].entry))),
+				names.filter((name) => !shows(name)).join(),
+			);
+			note(
+				`steps shown in full: ${names.filter(shows).length} of ${names.length} (${replaced.length} had been replaced)`,
+			);
+			await allLabelled();
+			check("has no rules list", !listedRules(seen.request).length);
+			const off01 = await tool("return await tools.roamkit__context__tools__inspect({})");
+			check("the stored switch holds: inspect is off", off01.isError, off01.text.slice(0, 200));
+			await switchInspect("old", true);
+			check(
+				"the switches still work",
+				!(await tool("return await tools.roamkit__context__tools__inspect({})")).isError,
 			);
 			// Handoffs hide the entries the undone cuts covered; undo the new ones to see those again.
 			for (const cut of newHandoffs) await undo("old", cut.id);
@@ -343,6 +494,27 @@ it("keeps cuts, undo, notebook and entries across a version change and back", as
 
 			// 4. Native compaction under the new version carries the notebook for the old one.
 			await swap("new", "quiet", "4 new");
+			await turn();
+			const [kept4, reopened4, undone4] = work.replaced;
+			check(
+				"rules are listed again",
+				JSON.stringify(listedRules(seen.request)) === JSON.stringify(rules),
+				JSON.stringify(listedRules(seen.request)),
+			);
+			check(
+				"the replacement holds again, the reopened and undone steps stay shown",
+				!shows(kept4.name) && shows(reopened4.name) && shows(undone4.name),
+				JSON.stringify([shows(kept4.name), shows(reopened4.name), shows(undone4.name)]),
+			);
+			check("replacement texts are back", says("[pi-context step]"));
+			// The chapter budget decides what is indexed, so this needs the settings that indexed it.
+			await restart("steps");
+			await turn();
+			check("the chapter index is back", says("Archived chapters, topic only."));
+			await restart("quiet");
+			await turn();
+			check("the model list survived", (await storedModels()) === '[["faux-1"]]', await storedModels());
+			await allLabelled();
 			await hasNotes("note-after-return");
 			const head = await compact();
 			await turn();
@@ -374,6 +546,45 @@ it("keeps cuts, undo, notebook and entries across a version change and back", as
 			await hasNotes("note-from-old", "note-after-compaction");
 			await swap("old", "quiet", "9 old");
 			await hasNotes("note-from-old", "note-after-compaction");
+			hostErrors();
+
+			// 10. A session that only replacements keep under its budget, continued by 0.1.0 with the same settings.
+			await swap("new", "steps", "10 new");
+			const more = await replaceSome();
+			await turn();
+			const small = size();
+			const cutsBefore = (await data("cut")).length;
+			const logged = size((await (await conv()).context(ctx)).messages);
+			await swap("old", "tight", "11 old at its limits");
+			const sizes = [];
+			for (let i = 0; i < 3; i++) {
+				await turn();
+				sizes.push(size());
+				await delay(200);
+			}
+			const added = (await data("cut")).slice(cutsBefore);
+			note(
+				`the log holds ${logged} estimated tokens, 0.2.0 sent ${small}; with a budget of ${TIGHT} 0.1.0 sends ${sizes.join(", ")}; 0.1.0 wrote cuts [${added.map((c) => c.trigger)}]; steps shown ${more.names.filter(shows).length} of ${more.names.length}`,
+			);
+			check(
+				"0.1.0 stays under its budget by cutting",
+				added.length > 0 && sizes.every((n) => n <= TIGHT),
+				sizes.join(),
+			);
+			await allLabelled();
+			await restart("stop");
+			const sentBefore = seen.main;
+			await turn();
+			note(
+				`at a limit of 50 tokens, 0.1.0 sends ${seen.main - sentBefore} request(s) of ${size()} estimated tokens`,
+			);
+			await allLabelled();
+			hostErrors();
+			await swap("new", "quiet", "12 new");
+			await turn();
+			check("rules are still listed", JSON.stringify(listedRules(seen.request)) === JSON.stringify(rules));
+			await hasNotes("note-from-old", "note-after-compaction");
+			await allLabelled();
 			hostErrors();
 
 			phase = "end";

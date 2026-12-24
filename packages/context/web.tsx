@@ -269,7 +269,7 @@ const messages = contextPlugin.messages({
 		"stop_too-large":
 			"Pi Context hat die Anfrage nicht gesendet: Sie ist auch gekürzt zu groß für das Modell. Speichere große Texte als Datei, damit sie in Teilen gelesen werden können, und sende eine kürzere Nachricht.",
 		stop_unverifiable:
-			"Pi Context hat die Anfrage nicht gesendet: Die Größe ließ sich nicht prüfen. Sende deine Nachricht erneut. Schlägt das wieder fehl, starte eine neue Session.",
+			"Pi Context hat die Anfrage nicht gesendet: Die Größe ließ sich nicht prüfen. Sende deine Nachricht erneut. Schlägt das wieder fehl, starte eine neue Sitzung.",
 		"stop_history-changed":
 			"Pi Context hat die Anfrage nicht gesendet: Der Verlauf hat sich während der Prüfung geändert. Sende deine Nachricht erneut.",
 		"stop_summary-failed":
@@ -509,7 +509,8 @@ function Historian({ historian }: { historian: NonNullable<Status["historian"]> 
 									new Date(event.at).toLocaleTimeString(locale),
 									event.modelKey,
 									event.attempt && `${t("attempt")} ${event.attempt}`,
-									event.durationMs !== undefined && `${(event.durationMs / 1000).toFixed(1)} s`,
+									event.durationMs !== undefined &&
+										`${(event.durationMs / 1000).toLocaleString(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} s`,
 								]
 									.filter(Boolean)
 									.join(" · ")}
@@ -576,7 +577,9 @@ function Report({ api, conversation }: { api: Access<typeof Inspector, "configur
 						<div>
 							{t("samples")}
 							<b>
-								{data.samples} · {data.ratio.toFixed(3)} tok/char
+								{data.samples} ·{" "}
+								{data.ratio.toLocaleString(locale, { minimumFractionDigits: 3, maximumFractionDigits: 3 })}{" "}
+								tok/char
 							</b>
 						</div>
 						<div>

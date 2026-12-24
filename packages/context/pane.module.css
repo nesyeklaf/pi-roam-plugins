@@ -111,3 +111,11 @@
 .pane ul + textarea {
 	margin-top: 12px;
 }
+/* Label and value rows wrap as a whole instead of breaking words. */
+.pane section > div {
+	flex-wrap: wrap;
+}
+.pane section > div > b {
+	margin-inline-start: auto;
+	text-align: right;
+}
