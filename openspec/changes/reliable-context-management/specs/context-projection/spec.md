@@ -33,7 +33,7 @@ Pi Context MUST use the working budget to trigger reduction and a separate final
 - **THEN** Pi Context tries a bounded alternative or stops with a visible remedy rather than relying on the estimate alone
 
 ### Requirement: Reduction follows completed work steps
-From 90% of the working budget, Pi Context MUST replace completed work steps that have a saved chapter with that chapter. A step counts as completed only if the main model or the historian reports it and neither contradicts it. This also applies to completed parts of an unfinished task. Unfinished or uncertain steps keep their original entries until 95%. The active investigation keeps its original entries.
+From 90% of the working budget, Pi Context MUST replace completed work steps that have a saved chapter with that chapter. A step counts as completed only if the main model or the historian reports it and neither contradicts it. This also applies to completed parts of an unfinished task. Unfinished or uncertain steps keep their original entries until 95%. The active investigation keeps its original entries. A step reopened after its replacement MUST appear in the original again.
 
 #### Scenario: Older unfinished step between finished ones
 - **GIVEN** a request above 90% with steps A and C completed and summarized and the older step B unfinished
@@ -48,10 +48,27 @@ From 90% of the working budget, Pi Context MUST replace completed work steps tha
 - **WHEN** the historian reports a step as completed and the main model or a later user correction marks it as open
 - **THEN** the step keeps its original entries below 95%
 
+#### Scenario: Step reopened after its replacement
+- **GIVEN** step A is replaced by its chapter
+- **WHEN** A is marked as open and the request is below 95%
+- **THEN** the next request contains A's original entries and no longer calls A finished
+
 #### Scenario: Emergency with uncertain steps
 - **WHEN** the request still exceeds 95% after all completed steps are replaced
 - **THEN** the oldest uncertain spans may be shortened and are labelled with their source IDs
 - **AND** the current investigation stays in the original
+
+### Requirement: Few rebuilds of the cached prefix
+Below 95%, Pi Context MUST replace steps only when this saves at least 10% of the working budget. When it shortens uncertain spans at 95%, it MUST continue until the request is at or below 75% or no eligible span is left.
+
+#### Scenario: Small saving
+- **WHEN** a request is at 91% and the completed steps would save 3% of the working budget
+- **THEN** the request stays unchanged and the cached prefix is kept
+
+#### Scenario: Release at 95%
+- **GIVEN** a request at 96% with many old uncertain spans and no completed step left to replace
+- **WHEN** Pi Context shortens uncertain spans
+- **THEN** the request is at or below 75% afterwards, or no eligible span is left
 
 ### Requirement: Emergency handoff independent of chapter availability
 Pi Context SHALL consider a bounded fallback under critical pressure if a swap is absent, ineffective or still unsafe. A chapter's existence alone cannot prevent recovery.
