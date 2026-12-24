@@ -1,6 +1,6 @@
 # Pi Roam Plugins
 
-Three independent plugins for [Pi Roam](https://docs.earendil.com/pi/latest/roam). Install only the ones you want. These are not Pi CLI extensions.
+Three standalone packages and two private replacement workspaces for [Pi Roam](https://docs.earendil.com/pi/latest/roam). Install only the ones you want. These are not Pi CLI extensions.
 
 **Not yet published to npm.** Use a local checkout for now. Already using the old folder layout? Follow the [migration guide](https://github.com/nesyeklaf/pi-roam-plugins/blob/main/docs/migration.md) before updating.
 
@@ -21,6 +21,17 @@ Revise your own prompt in the native composer. Abort keeps your draft and histor
 Copy a link from the Coding sidebar **without opening the session**. The link does not grant access.
 
 <a href="https://github.com/nesyeklaf/pi-roam-plugins/tree/main/packages/session-link"><img width="320" alt="Copy session link in a session’s Coding sidebar menu" src="https://raw.githubusercontent.com/nesyeklaf/pi-roam-plugins/main/packages/session-link/assets/screenshot.png"></a>
+
+## [Threads](threads/) and [GenUI](genui/)
+
+These two forks **replace** their upstream plugins rather than running beside them. Their Pi IDs stay the same so existing tool references and sidebar marks keep their names.
+
+- Threads: dismiss one request, choose from several, or dismiss all current requests in one session. Undo in the sidebar or restore through the Inbox. Native dismissal requires the [Pi Roam patch](compat/pi-roam/README.md); stock builds keep their original Needs you behavior.
+- GenUI: a reply action puts editable text into the current composer. Only Send delivers it. Hide a prompt with × and restore it from the transcript or panel, without messaging the agent. This works independently of the Pi patch.
+
+See [compatibility, isolated testing and rollback](compat/pi-roam/README.md) before switching sources.
+
+The optional [Windows updater](updater/README.md) applies and tests the native patch as part of a local Pi build. It does not install plugins or publish packages.
 
 ## Install
 
@@ -71,5 +82,7 @@ npm run verify:packages
 [Contributing](https://github.com/nesyeklaf/pi-roam-plugins/blob/main/CONTRIBUTING.md) · [Security](https://github.com/nesyeklaf/pi-roam-plugins/blob/main/SECURITY.md) · [Releasing](https://github.com/nesyeklaf/pi-roam-plugins/blob/main/docs/releasing.md)
 
 ## Credits and license
+
+The replacement workspaces preserve their upstream identities and licenses: [Threads](threads/LICENSE) by Dan Bachelder and [GenUI](genui/LICENSE) by Superdao. See [GenUI notices](genui/NOTICE), [bundled dependencies](genui/licenses/bundled.md) and [the Pi Roam license](compat/pi-roam/LICENSE).
 
 Fork from here adapts [David Gasquez’s Duplicate Session](https://github.com/davidgasquez/dotfiles/tree/a8b052b9e5728ee83f5f143e302048e433b98649/modules/agents/pi-roam/plugins/duplicate-session). Edit Message adapts [David Gasquez’s Edit Message](https://github.com/davidgasquez/dotfiles/tree/0374c64bf7b6ba85344e46a53b08052a5b47ae10/modules/agents/pi-roam/plugins/edit-message). Copy session link is by nesyeklaf. [MIT license](https://github.com/nesyeklaf/pi-roam-plugins/blob/main/LICENSE).
