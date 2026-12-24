@@ -33,6 +33,7 @@ it(
 		const page = await openPage(
 			{
 				leaveOut: ["ssh"],
+				idleMs: 120_000,
 				plugins: [`${import.meta.dirname}/..`, TEST_MODEL_PROVIDER],
 				as: owner,
 				viewport: DESKTOP,
@@ -160,6 +161,7 @@ it(
 		const page = await openPage(
 			{
 				leaveOut: ["ssh"],
+				idleMs: 120_000,
 				plugins: [`${import.meta.dirname}/..`, TEST_MODEL_PROVIDER],
 				as: owner,
 				viewport: DESKTOP,

@@ -20,7 +20,13 @@ import {
 it("forks from both authors without touching the original", { skip: BROWSER_SKIP }, async () => {
 	const ctx = withAbortSignal(AbortSignal.timeout(55000), BACKGROUND_CONTEXT);
 	const page = await openPage(
-		{ leaveOut: ["ssh"], plugins: [`${import.meta.dirname}/..`, TEST_MODEL_PROVIDER], as: owner, viewport: DESKTOP },
+		{
+			leaveOut: ["ssh"],
+			idleMs: 120_000,
+			plugins: [`${import.meta.dirname}/..`, TEST_MODEL_PROVIDER],
+			as: owner,
+			viewport: DESKTOP,
+		},
 		ctx,
 	);
 	const { browser, server, as } = page;

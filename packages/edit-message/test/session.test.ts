@@ -26,7 +26,7 @@ import { Edits } from "../plugin.ts";
 it("previews without a write and refuses a different author, a non-prompt and a stale edit", async () => {
 	const ctx = withAbortSignal(AbortSignal.timeout(60000), BACKGROUND_CONTEXT);
 	const server = await testServer(
-		{ leaveOut: ["ssh"], plugins: [`${import.meta.dirname}/..`, TEST_MODEL_PROVIDER] },
+		{ leaveOut: ["ssh"], idleMs: 120_000, plugins: [`${import.meta.dirname}/..`, TEST_MODEL_PROVIDER] },
 		ctx,
 	);
 	try {

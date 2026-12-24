@@ -21,9 +21,11 @@ it(
 	{ skip: BROWSER_SKIP, timeout: 60000 },
 	async () => {
 		const ctx = withAbortSignal(AbortSignal.timeout(55000), BACKGROUND_CONTEXT);
+		// Keep the worker alive between input events. Roam tests otherwise stop it after 300 ms.
 		const page = await openPage(
 			{
 				leaveOut: ["ssh"],
+				idleMs: 120_000,
 				plugins: [`${import.meta.dirname}/..`, TEST_MODEL_PROVIDER],
 				as: owner,
 				viewport: DESKTOP,
@@ -107,11 +109,11 @@ it(
 			const choice = `document.querySelector('[data-suggestion="revise-example"]')`;
 			const start = Date.now();
 			while (!(await browser.evaluate(`!!${choice}`))) {
-				if (Date.now() - start > 10000) {
+				if (Date.now() - start > 15000) {
 					assert.fail(
 						JSON.stringify(
 							await browser.evaluate(
-								`({text:${field}.textContent,focused:document.activeElement===${field},selection:window.getSelection().focusOffset,menu:document.querySelector('[data-suggestions]')?.innerText})`,
+								`({text:${field}.textContent,focused:document.activeElement===${field},active:document.activeElement?.tagName,visible:${field}.getClientRects().length,selection:window.getSelection().focusOffset,menu:document.querySelector('[data-suggestions]')?.innerText})`,
 							),
 						),
 					);

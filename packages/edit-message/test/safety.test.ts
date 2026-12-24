@@ -23,7 +23,13 @@ const send = "[data-message-editor] [data-composer-send]";
 async function setup(t: TestContext) {
 	const ctx = withAbortSignal(AbortSignal.timeout(55000), BACKGROUND_CONTEXT);
 	const page = await openPage(
-		{ leaveOut: ["ssh"], plugins: [`${import.meta.dirname}/..`, TEST_MODEL_PROVIDER], as: owner, viewport: DESKTOP },
+		{
+			leaveOut: ["ssh"],
+			idleMs: 120_000,
+			plugins: [`${import.meta.dirname}/..`, TEST_MODEL_PROVIDER],
+			as: owner,
+			viewport: DESKTOP,
+		},
 		ctx,
 	);
 	const { server, browser, as: by } = page;

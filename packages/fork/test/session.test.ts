@@ -29,7 +29,7 @@ import { Forks, History } from "../plugin.ts";
 it("copies committed history privately and continues with independent model context", async () => {
 	const ctx = withAbortSignal(AbortSignal.timeout(60000), BACKGROUND_CONTEXT);
 	const server = await testServer(
-		{ leaveOut: ["ssh"], plugins: [`${import.meta.dirname}/..`, TEST_MODEL_PROVIDER] },
+		{ leaveOut: ["ssh"], idleMs: 120_000, plugins: [`${import.meta.dirname}/..`, TEST_MODEL_PROVIDER] },
 		ctx,
 	);
 	try {
@@ -125,7 +125,7 @@ it("copies committed history privately and continues with independent model cont
 
 it("rebases context edits, handoff and compaction boundaries across history pages", async () => {
 	const ctx = withAbortSignal(AbortSignal.timeout(60000), BACKGROUND_CONTEXT);
-	const server = await testServer({ leaveOut: ["ssh"], plugins: [`${import.meta.dirname}/..`] }, ctx);
+	const server = await testServer({ leaveOut: ["ssh"], idleMs: 120_000, plugins: [`${import.meta.dirname}/..`] }, ctx);
 	try {
 		const by = await owner(server, ctx);
 		await server.host.root(async (root) => {
