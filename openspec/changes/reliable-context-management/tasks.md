@@ -52,9 +52,9 @@ Paths such as `src/`, `test/`, `worker.ts` and `README.md` are relative to `pack
 
 Start groups 7 to 9 only after groups 1 to 6 pass, so failures can be traced to either the repairs or the new behavior.
 
-- [ ] 7.1 Add the range replacement record and its rendering in `src/view.ts` and `src/log.ts`, aligned to complete tool rounds. Verify an unfinished older step between two replaced steps, undo of one replacement and valid tool pairs.
-- [ ] 7.2 Add a tool that lets the main model mark steps as completed or reopened. Extend the chapter with the state of its steps. Verify that missing, invalid or conflicting state and a later user correction count as unfinished.
-- [ ] 7.3 Replace all eligible steps in one pass at 90%. Release the oldest uncertain spans at 95% with a label. Verify both thresholds for Claude and GPT, the protected current investigation and the five ruled-out causes in the long debugging fixture.
+- [x] 7.1 Add the range replacement record and its rendering in `src/view.ts` and `src/log.ts`, aligned to complete tool rounds. Verify an unfinished older step between two replaced steps, undo of one replacement and valid tool pairs.
+- [x] 7.2 Add a tool that lets the main model mark steps as completed or reopened. Extend the chapter with the state of its steps. Verify that missing, invalid or conflicting state and a later user correction count as unfinished.
+- [x] 7.3 Replace all eligible steps in one pass at 90%. Release the oldest uncertain spans at 95% with a label. Verify both thresholds for Claude and GPT, the protected current investigation and the five ruled-out causes in the long debugging fixture.
 
 ## 8. P2: Archive old chapters
 

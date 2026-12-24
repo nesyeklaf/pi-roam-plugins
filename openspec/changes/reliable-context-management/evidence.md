@@ -7,7 +7,8 @@ What was run, and what it does not prove. Commands run in `packages/pi-context` 
 | Build | Pi Roam and Durable | Harness fingerprint | Native summary output cap |
 | --- | --- | --- | --- |
 | npm (development) | 1.11.0 | `4c77f18c` | the smaller of 80% of the compaction reserve and the model's maximum |
-| `main-35a7bfff` (active on 2026-12-24) | 1.11.0 | `72df2cff` | none set; the model's maximum, limited to its context |
+| `main-35a7bfff` (active until 2026-12-24) | 1.11.0 | `72df2cff` | none set; the model's maximum, limited to its context |
+| `main-d4b13774a159-dismiss-56214fbf091f` (active since) | 1.11.0 | `72df2cff` | same as above |
 
 Fingerprint: `cat generation.js compaction.js scheduler.js | sha256sum` in `pi-durable/dist/harness`, first 8 digits.
 
@@ -29,9 +30,18 @@ Fingerprint: `cat generation.js compaction.js scheduler.js | sha256sum` in `pi-d
 
 Waiting for `abortTask` with a context that the abort does not cancel deadlocks the hook. If the abort itself fails, the hook holds the request until the user aborts it. Not proven: a restart while a request is held, and real providers.
 
-## Full run
+## 10.1 Full run
 
-At `19f7f68`: `npm run check` clean, `npm test` 213 of 213 on npm 1.11.0, `npm run test:page` 8 of 8. At `61d648c`: 213 of 213 on `main-d4b13774a159-dismiss-56214fbf091f`.
+Node 26.15.1, at `cd4c563`; later commits change the version number, the changelog, a comment and these notes.
+
+| Build | `npm run check` | `npm test` | Page tests |
+| --- | --- | ---: | ---: |
+| npm 1.11.0 | clean | 226 of 226 | 8 of 8 (`npm run test:page`) |
+| `main-d4b13774a159-dismiss-56214fbf091f` | not run | 226 of 226 | 5 of 5 (`scripts/active-pages.mjs`) |
+
+This includes the cancellation tests from 1.4 and the compaction tests on both builds. Installing `packages/pi-context` through the Plugins page works on an isolated test server of the active build.
+
+One unexplained failure: during development, "no longer lists a step replacement once its step is reopened" failed once in a full run while other agents edited the folder that the test copies. The message was not kept. It did not return in 48 runs of that file under load or in any full run since.
 
 ## 2.2 Notebook
 
@@ -72,7 +82,7 @@ Possible cause of the missing chapters in 0.1.0: it capped the output at 1,800 t
 
 ## 5.3 and 5.7 Inspector and model order
 
-`test/wiring.test.ts` compares the Inspector report with the scripted provider's own call log, including after a restart. A secret marker in a provider error and in a prompt does not appear in stored records or the report. `test/settings.test.ts` and `test/settings-page.test.tsx`: a stored order reaches the worker without a restart, only a person can change it, and an unreadable list turns the historian off. Not checked yet: the pages in a real browser.
+`test/wiring.test.ts` compares the Inspector report with the scripted provider's own call log, including after a restart. A secret marker in a provider error and in a prompt does not appear in stored records or the report. `test/settings.test.ts` and `test/settings-page.test.tsx`: a stored order reaches the worker without a restart, only a person can change it, and an unreadable list turns the historian off. Both pages were viewed in a real Chromium on an isolated test server of the active build, in English and German, narrow and wide. Two stop notices, two pause reasons and some cuts, such as a reopened step, were shown with made-up report data only.
 
 A review of `eada972` found that the historian kept a removed model while it worked through a backlog. It now stops after the running call (`test/compaction.test.ts`). `scripts/active-pages.mjs` runs separate page tests in `test-active/` on the active build, which lacks the module that `test/*.test.tsx` needs: 5 of 5 pass.
 
@@ -85,6 +95,12 @@ A review of `eada972` found that the historian kept a removed model while it wor
 `test/recovery.test.ts`, `test/recovery-harness.test.ts` and `test/fork.test.ts`, 10 of 10 on both builds. The harness test follows the `Continue` calls to the last page and rebuilds all 22,589 characters with requested sizes of 16,000, 22,000 and 2,000,000,000. Sibling forks, later parent entries and a new conversation cannot read each other.
 
 Page headers now carry a digest, because any script that called `history_read` could exempt an imitated page from the filter. The digest is not secret: a script can compute it on purpose and gains at most one page of 15,000 characters. Not tested: a conversation of a subagent started by the subagents plugin.
+
+## 7 Reduction by work step
+
+`test/steps.test.ts` and `test/safety.test.ts`. An independent review rejected five earlier states and approved the working tree that became `d7e3027`. Cases it found, all tests now: a reopened step stayed hidden; an open fourth step was missing from the index; steps were replaced so often that the provider's cache was rebuilt 176 times in 600 simulated rounds (36 with the final minimum saving and release target); and reopening an old step led to a handoff from 352,283 to 67,466 tokens.
+
+Limits: a step that is wrongly reported as finished and that nobody contradicts is replaced. With a 32,000-token window and large instructions, some requests still stop because even the smallest handoff does not fit.
 
 ## 8 and 9 Archive and standing rules
 
