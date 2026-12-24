@@ -21,8 +21,6 @@ The host, port and session ID above are examples. Pi Roam looks up the session's
 
 ## Install
 
-Only Pi owners can install plugins. If Pi Roam isn't running, start it with `pi-roam start`.
-
 `eysen.session-link` works on its own. Install it from npm or a local checkout, not both.
 
 ### [npm](https://www.npmjs.com/package/@nesyeklaf/pi-roam-session-link)

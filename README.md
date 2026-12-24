@@ -4,8 +4,6 @@ Start a private conversation from an earlier message, revise a prompt, or link t
 
 ## Install
 
-Only Pi owners can install plugins. If Pi Roam isn't running, start it with `pi-roam start`.
-
 Choose the npm command for each plugin you want, or [install from a local checkout](#local-checkout) instead.
 
 ### [Fork from here](https://github.com/nesyeklaf/pi-roam-plugins/tree/main/packages/fork)
