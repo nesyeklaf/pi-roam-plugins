@@ -6,7 +6,13 @@ Copy a session’s URL from the Coding sidebar without switching chats or changi
 
 ## Install
 
-**Not yet published to npm.** Install as a Pi owner with Pi Roam running. Choose one source for `eysen.session-link`; no other package from this repository is required.
+Install as a Pi owner with Pi Roam running. Choose one source for `eysen.session-link`; no other package from this repository is required.
+
+**[npm](https://www.npmjs.com/package/@nesyeklaf/pi-roam-session-link) (recommended):** No checkout required.
+
+```sh
+pi-roam plugin install npm:@nesyeklaf/pi-roam-session-link
+```
 
 **Local checkout:** Run the install command from the repository root. Keep the checkout in place: Pi Roam loads the folder directly. For an existing installation under the old layout, use the [migration guide](https://github.com/nesyeklaf/pi-roam-plugins/blob/main/docs/migration.md) instead.
 
@@ -16,16 +22,10 @@ cd pi-roam-plugins
 pi-roam plugin install ./packages/session-link
 ```
 
-**npm (pending publication):** After the first release, no checkout is needed:
-
-```sh
-pi-roam plugin install npm:@nesyeklaf/pi-roam-session-link
-```
-
 ## Updates
 
 - **Local:** Run `git pull --ff-only` from the checkout root, then `pi-roam apply`. If dependencies changed, run `npm ci --ignore-scripts` before applying. Review other pending plugin changes first.
-- **npm:** After publication, run `pi-roam plugin update npm:@nesyeklaf/pi-roam-session-link`. See the [changelog](https://github.com/nesyeklaf/pi-roam-plugins/blob/main/packages/session-link/CHANGELOG.md).
+- **npm:** Run `pi-roam plugin update npm:@nesyeklaf/pi-roam-session-link`. See the [changelog](https://github.com/nesyeklaf/pi-roam-plugins/blob/main/packages/session-link/CHANGELOG.md).
 
 ## Compatibility
 
