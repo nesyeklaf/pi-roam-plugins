@@ -1,5 +1,12 @@
 # Edit Message
 
+## [0.3.1]
+
+### Patch Changes
+
+- b570c2a: Recheck the original conversation before switching branches, prevent failed sends from restoring discarded drafts and refuse edits that would silently lose a people-only chat digest.
+- b570c2a: Move the local plugin source under `packages/` and prepare a standalone public package with installation instructions, a screenshot and the MIT license. Pi Roam 1.11.0 or later in the 1.x series is required.
+
 ## [0.3.0]
 
 - Replace the dialog with Pi Roam's native composer in the chat dock, with session-scoped mention and prompt template suggestions.
