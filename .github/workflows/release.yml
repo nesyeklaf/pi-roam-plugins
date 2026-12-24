@@ -41,6 +41,7 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
+      actions: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -51,10 +52,18 @@ jobs:
           node-version: '26.15.1'
           package-manager-cache: false
       - run: npm ci --ignore-scripts
-      - uses: changesets/action/version@8e7ff653316c02f4d48119ea3c54515d9625d65a # v2.2.0
+      - id: version
+        uses: changesets/action/version@8e7ff653316c02f4d48119ea3c54515d9625d65a # v2.2.0
         with:
           script: npm run version-packages
           pr-title: Release plugins
+      # GitHub may suppress pull_request runs created by GITHUB_TOKEN. Explicitly
+      # run the two required checks at the head of the bot's release branch.
+      - name: Check the release PR
+        if: steps.version.outputs.pr-number != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run ci.yml --repo "$GITHUB_REPOSITORY" --ref changeset-release/main
   publish:
     needs: prepare
     if: needs.prepare.outputs.mode == 'publish'
