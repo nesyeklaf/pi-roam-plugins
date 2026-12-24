@@ -8,6 +8,9 @@ Each plugin now has its own version and changelog:
 
 ## Unreleased
 
+- Add private Threads and GenUI replacements with personal dismissal and editable GenUI drafts. No public package versions change.
+- Include an optional native Inbox patch and a Windows main updater that builds and tests it before switching launchers.
+
 - Move the three plugins under `packages/` as independent npm workspaces. Keep their Pi Roam IDs and set the supported baseline to Pi Roam 1.11.0.
 - Use the [migration guide](https://github.com/nesyeklaf/pi-roam-plugins/blob/main/docs/migration.md) to switch existing local sources. The first npm releases are pending.
 
