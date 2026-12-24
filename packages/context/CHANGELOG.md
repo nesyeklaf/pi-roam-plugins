@@ -8,8 +8,7 @@
 - Handoffs name what they leave out, also when the historian fails or is off.
 - `history_read` returns long outputs completely in pages of at most 15,000 characters.
 - Notes survive Pi Roam's own compaction.
-
-See [Return to an earlier version](https://github.com/nesyeklaf/pi-roam-plugins/blob/main/packages/context/README.md#return-to-an-earlier-version) before you go back to 0.1.0.
+- Uses the plugin ID `roamkit.context`. `formerPluginIds` in the settings file keeps entries of a build with another ID readable.
 
 ## [0.1.0]
 

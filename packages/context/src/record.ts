@@ -5,6 +5,7 @@
 import type { Context, JsonValue } from "@earendil-works/pi-roam/v1";
 import type { Conversation, Cursor, Message, Tx } from "@earendil-works/pi-roam/v1/worker";
 import { HISTORIAN_EVENT_LIMIT, type HistorianBudget, type HistorianEvent, parseBudget } from "./diagnostics.ts";
+import { kindOf } from "./names.ts";
 import { PI_CONTEXT_SCHEMA_VERSION as VERSION } from "./types.ts";
 import type { View } from "./view.ts";
 
@@ -76,7 +77,7 @@ export async function loadLog(conv: Conversation, ctx: Context) {
 	do {
 		// Newest first.
 		const page = await conv.entries({}, 128, cursor, ctx);
-		const row = page.items.find((row) => row.kind === HISTORIAN_KIND);
+		const row = page.items.find((row) => kindOf(row) === HISTORIAN_KIND);
 		if (row) {
 			const data = row.data as unknown as (HistorianLog & { version: number; budget: unknown }) | undefined;
 			// An unreadable newest record must not fall back to an older one or to none: that could lift a pause.

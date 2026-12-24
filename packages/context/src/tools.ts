@@ -18,7 +18,7 @@ export type HistorySearchResult = { query: string; hits: readonly HistorySearchH
 export type HistoryReadResult = { found: boolean; content: string; text: string; totalLines: number };
 export type NotebookState = { readonly content: string; readonly bytes: number; readonly updatedAt: number | null };
 
-const SELF = `(?:roamkit__context__tools__)?(?:${PI_CONTEXT_TOOLS.SEARCH}|${PI_CONTEXT_TOOLS.READ})`;
+const SELF = `(?:\\w+__context__tools__)?(?:${PI_CONTEXT_TOOLS.SEARCH}|${PI_CONTEXT_TOOLS.READ})`;
 const SELF_SPAN = new RegExp(`\\b${SELF}\\s*[({][^\\n]*?(?:[)}]+|$)`, "gm");
 const SELF_NAME = new RegExp(`\\b${SELF}\\b`);
 const isSelfCall = ({ toolName, args }: ToolCallRef): boolean =>

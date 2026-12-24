@@ -31,6 +31,7 @@ import {
 } from "./budget.ts";
 import { BackgroundHistorian, type ChunkInput, modelFamily, selectNextChapterChunk } from "./historian.ts";
 import { append, artifacts, bind, contextWithNotebook } from "./log.ts";
+import { setFormerIds } from "./names.ts";
 import type { ContextConfigInput } from "./policy.ts";
 import * as policy from "./policy.ts";
 import { commitAt, emptyLog, loadLog, saveLog, sentChapters, withEvent, withUsed } from "./record.ts";
@@ -81,6 +82,7 @@ function settings(): { config: ContextConfig; warning: "" | "config-invalid" } {
 	try {
 		const text = readFileSync(join(homedir(), ".pi", "agent", "pi-context.json"), "utf8").replace(/^\uFEFF/, "");
 		const input = JSON.parse(text) as ContextConfigInput | null;
+		setFormerIds((input as { formerPluginIds?: unknown } | null)?.formerPluginIds);
 		const config = policy.resolveConfig(input);
 		// The policy turns the historian off for settings it cannot follow; only the file says whether that was asked for.
 		if (input === null || (!config.historian.enabled && input.historian?.enabled !== false))

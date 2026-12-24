@@ -9,7 +9,6 @@ import { ContextTools } from "../contract.ts";
 import { createCalibration, estimateMessageTokens } from "./policy.ts";
 import { PI_CONTEXT_SCHEMA_VERSION as VERSION } from "./types.ts";
 
-export const RULES_KIND = "roamkit.context.rules";
 export const RULES_MAX_TOKENS = 2_000;
 /** A shorter quote could match almost any message. */
 const MIN_QUOTE = 12;

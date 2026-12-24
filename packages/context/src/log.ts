@@ -8,6 +8,7 @@ import type {
 	Message,
 	Tx,
 } from "@earendil-works/pi-roam/v1/worker";
+import { kindName, kindOf } from "./names.ts";
 import { extractNestedCalls } from "./read.ts";
 import { emptyRules, isRules, type RulesRecord, rulesRecord } from "./rules.ts";
 import { foldNotebook } from "./tools.ts";
@@ -33,14 +34,13 @@ type Data = {
 	step: StepMarkRecord;
 	rules: RulesRecord;
 };
-const prefix = "roamkit.context.";
 export function append<K extends keyof Data>(tx: Tx, id: ConversationId, key: K, data: Data[K]) {
-	return tx.appendEntry(id, { kind: prefix + key, data: data as unknown as JsonValue });
+	return tx.appendEntry(id, { kind: kindName(key), data: data as unknown as JsonValue });
 }
 export function artifacts(rows: readonly EntryRecord[], head = 0) {
 	function records<K extends keyof Data>(...keys: K[]) {
 		return rows.flatMap((row) => {
-			if (!keys.some((key) => row.kind === prefix + key) || row.id <= head) return [];
+			if (!keys.some((key) => kindOf(row) === kindName(key)) || row.id <= head) return [];
 			const item = row.data as unknown as Data[K];
 			return item?.version === VERSION ? [item] : [];
 		});
@@ -54,20 +54,20 @@ export function artifacts(rows: readonly EntryRecord[], head = 0) {
 		rules: records("rules").findLast(isRules),
 		lists: rows.flatMap((row) => {
 			const data: unknown = row.data;
-			return row.kind === `${prefix}rules` && row.id > head && isRules(data) ? [{ id: row.id, data }] : [];
+			return kindOf(row) === kindName("rules") && row.id > head && isRules(data) ? [{ id: row.id, data }] : [];
 		}),
 		/** The newest record that rewrote the prefix. */
 		rebuiltAt:
 			rows.findLast(
-				(row) => row.id > head && ["cut", "replacement", "undo"].some((key) => row.kind === prefix + key),
+				(row) => row.id > head && ["cut", "replacement", "undo"].some((key) => kindOf(row) === kindName(key)),
 			)?.id ?? 0,
 	};
 }
 const isNotebook = (row: EntryRecord) =>
-	row.kind === `${prefix}notebook` && foldNotebook([row.data as unknown as NotebookRecord]).updatedAt !== null;
+	kindOf(row) === kindName("notebook") && foldNotebook([row.data as unknown as NotebookRecord]).updatedAt !== null;
 /** A native compaction leaves the notebook behind its head marker; `reset` and handoff start at themselves. */
 const lostNotebook = (marker: EntryRecord | undefined) => marker?.head !== undefined && marker.head !== marker.id;
-const isRulesRow = (row: EntryRecord) => row.kind === `${prefix}rules` && isRules(row.data);
+const isRulesRow = (row: EntryRecord) => kindOf(row) === kindName("rules") && isRules(row.data);
 /**
  * `conv.context()` with the notebook and the standing rules carried across native compaction. Use it wherever either is
  * read. The newest record since the last reset is appended again after the compaction, as an ordinary v2 record, so 0.1
@@ -198,7 +198,7 @@ export async function history(conv: Conversation, ctx: Context, chapters = false
 		const page = await conv.entries({ order: "ascending" }, 128, cursor, ctx);
 		for (const row of page.items) {
 			const card = row.data as unknown as ChapterCard;
-			if (chapters && row.kind === `${prefix}chapter` && card?.version === VERSION)
+			if (chapters && kindOf(row) === kindName("chapter") && card?.version === VERSION)
 				log.push({
 					id: card.id,
 					parentId: null,

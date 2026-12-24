@@ -1,6 +1,7 @@
 /** Output filter, nested-call extraction and visible-only delta reads. Pure functions: the raw log stays untouched. */
 import { createHash } from "node:crypto";
 import { posix } from "node:path";
+import { ownTool } from "./names.ts";
 import { DEFAULT_CONFIG } from "./policy.ts";
 import type { ContextConfig, LogEntry, NestedCallInfo, ToolCallRef } from "./types.ts";
 
@@ -102,7 +103,6 @@ const splitsPair = (text: string, at: number): boolean => /^[\uDC00-\uDFFF]/.tes
 
 /** Largest content of one history_read page. */
 export const HISTORY_PAGE_MAX = 15_000;
-const HISTORY_READ = /^(?:roamkit__context__tools__)?history_read$/;
 const PAGE_HEADER = /\[entry [^\s,\]]+, [^\n]*?, lines \d+-\d+ of \d+, (\d+) chars, sha ([0-9a-f]{12})\]\n/y;
 const PAGE_FOOTER = /\n\[[^\n]*lines remain\. Continue: [^\n]*\]/y;
 const JSON_STRING = /"[^"\\]*(?:\\.[^"\\]*)*"/y;
@@ -304,6 +304,6 @@ export function projectToolResult(
 		const read = applyVisibleDeltaRead({ ...source, maxBaselineChars: config.outputFilterThresholdChars });
 		if (read.isDelta) return read.text;
 	}
-	const paged = entryCalls(entry).some(({ toolName }) => HISTORY_READ.test(toolName));
+	const paged = entryCalls(entry).some(({ toolName }) => ownTool(toolName) === "history_read");
 	return filterOutput(entry.text, entry.id, config, paged ? historyPages(entry.text) : []).text;
 }

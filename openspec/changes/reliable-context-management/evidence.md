@@ -136,3 +136,7 @@ Not proven: real providers and their token counts.
 - The run showed that a step reported as finished without entry IDs could silently close another open step. Fixed in `b5959e4`; 238 of 238 tests pass on the active build.
 
 Still to see: a saved chapter replacing originals in a real request, from 90%. Known limits: a very long turn with a single late "open" report and no chapters can cause a handoff, and `step` can refuse a report while another step is open.
+
+## Plugin ID
+
+The plugin ID is `roamkit.context` since the release preparation. Entries of an earlier ID stay readable through `formerPluginIds` in the settings file (`test/names.test.ts`). The version change from 0.1.0 above was tested before this, with one shared ID; `scripts/version-change.mjs` is removed, because 0.1.0 was never published. A build with another ID does not see entries written under the new one.

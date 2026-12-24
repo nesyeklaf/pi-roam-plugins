@@ -22,7 +22,7 @@ pi-roam plugin install npm:@nesyeklaf/pi-roam-context
 
 ## Updates
 
-For local sources, update the checkout and run `pi-roam apply`. For npm sources, use `pi-roam plugin update npm:@nesyeklaf/pi-roam-context`. To go back to 0.1.0, see [Return to an earlier version](#return-to-an-earlier-version).
+For local sources, update the checkout and run `pi-roam apply`. For npm sources, use `pi-roam plugin update npm:@nesyeklaf/pi-roam-context`.
 
 ## Compatibility
 
@@ -122,16 +122,7 @@ A model list in the Pi Context settings replaces the file's list for that provid
 
 Set `"enabled": false` to prevent all additional calls. If the file cannot be read or a list is invalid, the historian stays off and the side pane says so.
 
-## Return to an earlier version
-
-0.1.0 can reopen a session that this version worked in. Load the 0.1.0 source in Plugins under the same plugin and reload. Entries stay as they are. Cuts, undone cuts, chapters, handoffs, notes and original output remain usable; 0.1.0 ignores stop and historian records. It also ignores step records, step replacements and standing rules, including rules you added in the side pane: it shows the original entries of replaced steps and does not send your rules. They are back when you return to this version.
-
-Before you switch:
-
-1. **After a compaction, send one message first.** This version copies the notebook past a compaction when it handles the next request. Without that, 0.1.0 shows an empty notebook. Do not write to it: switch back, send a message and switch again.
-2. **Check `pi-context.json`.** 0.1.0 drops a model *list* in `modelByProvider` and then picks models itself. Write a single model name, or set `"enabled": false`. If 0.1.0 cannot read the file, it uses its defaults, with the historian on.
-
-0.1.0 again has no size check before sending, forgets the historian's failure pause on restart and loses the notebook at its next compaction.
+Chapters, notes, rules and cuts are stored under the plugin's ID, `roamkit.context`. If you used an earlier build with another ID, list that ID in the same file, for example `"formerPluginIds": ["old.context"]`. Pi Context then reads those entries as its own and writes new ones under the current ID.
 
 ## Permissions and privacy
 
@@ -159,12 +150,6 @@ npm test --workspace @nesyeklaf/pi-roam-context
 ```
 
 The tests use a scripted provider and need no credentials. Run the commands below in `packages/context`.
-
-To repeat the version change in a test harness with a scripted provider, give the script a copy of the 0.1.0 source. It runs the committed `HEAD` (or `--ref`); `--host` selects an installed Pi Roam build.
-
-```sh
-node scripts/version-change.mjs <0.1.0-source> [--host <build directory>] [--ref <git ref>]
-```
 
 `scripts/long-session.mjs` runs 600 rounds with a scripted provider and checks every main request:
 
