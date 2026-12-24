@@ -144,11 +144,48 @@ export interface StepRequest {
 	readonly to?: string | undefined;
 	readonly correction?: string | undefined;
 }
+const TITLE = 120;
+/** A title as a mark stores it: a long one is shortened, the same way each time, so that it matches again. */
+export function stepTitle(title: string): string {
+	const chars = [...title.trim()];
+	return chars.length > TITLE ? `${chars.slice(0, TITLE - 1).join("")}…` : chars.join("");
+}
+const key = (name: string | undefined) => name?.trim().toLowerCase();
 /**
- * The entries a step mark covers. Without IDs: an earlier range of the same title, else the work since the latest user
- * message. Where it could reach other work, it takes less, which keeps originals.
+ * The title of a step that was reopened, or announced before its work, and not completed since: the work that follows
+ * such a report may be its own.
  */
-function stepRange(
+function awaited(
+	entries: readonly LogEntry[],
+	marks: readonly StepMarkRecord[],
+	reported: readonly { title: string; state: StepMarkRecord["state"] }[],
+	title: string,
+) {
+	const at = (id: string) => entries.findIndex((entry) => entry.id === id);
+	// The messages that only carried a report are no work of the step that follows them.
+	const reports = new Set(marks.map((mark) => at(mark.toEntryId) + (mark.state === "completed" ? 1 : 0)));
+	const waiting = new Map<string | undefined, string | undefined>();
+	const states = new Map<string | undefined, string>(reported.map((step) => [key(step.title), step.state]));
+	for (const mark of marks) {
+		const name = key(mark.title);
+		const [from, to] = [at(mark.fromEntryId), at(mark.toEntryId)];
+		const worked = entries.slice(from, to).some((entry, i) => entry.toolCalls?.length && !reports.has(from + i));
+		if (mark.state === "open" && (states.get(name) === "completed" || waiting.has(name) || !worked))
+			waiting.set(name, mark.title);
+		else waiting.delete(name);
+		states.set(name, mark.state);
+	}
+	waiting.delete(key(title));
+	return [...waiting.values()][0];
+}
+/**
+ * The entries a step mark covers, or why a completion records none. Without IDs: a finished step that is reopened
+ * as it was, else the work since the latest user message, or for a completion since the open mark of the same title.
+ * Never before the end of a report of another step, so an inferred range closes none and takes none of its work. Where
+ * it could reach other work, it takes less, which keeps originals. An open mark starts no earlier than the current
+ * investigation would without it: a wider one could leave nothing to release and force a handoff.
+ */
+export function stepRange(
 	entries: readonly LogEntry[],
 	marks: readonly StepMarkRecord[],
 	chapters: readonly ChapterCard[],
@@ -165,17 +202,31 @@ function stepRange(
 	// The message that holds this call is not part of the step.
 	const calling = entries.findLastIndex((entry) => entry.toolCalls?.length);
 	const end = Math.max(0, (calling < 0 ? entries.length : calling) - 1);
-	const titled = (step: { title?: string }) => step.title?.trim().toLowerCase() === title.trim().toLowerCase();
+	const titled = (step: { title?: string }) => key(step.title) === key(title);
 	const mark = marks.findLastIndex(titled);
-	const earlier = marks[mark] ?? chapters.flatMap((card) => card.steps ?? []).findLast(titled);
+	const reported = chapters.flatMap((card) => card.steps ?? []);
+	const earlier = marks[mark] ?? reported.findLast(titled);
 	const [a, b] = earlier ? [at(earlier.fromEntryId), at(earlier.toEntryId)] : [-1, -1];
-	if (a >= 0 && b >= 0) {
-		// Reopening takes the step as it was. Completing extends it only while no other step was reported since.
-		if (state === "open") return range(a, b);
-		if (earlier?.state === "open" && marks.slice(mark + 1).every(titled)) return range(a, Math.max(b, end));
-	}
+	const known = a >= 0 && b >= 0;
+	if (state === "open" && earlier?.state === "completed" && known) return range(a, b);
+	// Completing an open step takes it from its start, while no other step was reported since.
+	const extended = state === "completed" && earlier?.state === "open" && known && marks.slice(mark + 1).every(titled);
+	const waiting = state === "completed" && !extended ? awaited(entries, marks, reported, title) : undefined;
+	if (waiting !== undefined) return `step "${waiting}" is still open; complete it first, or give from and to`;
 	const asked = entries.slice(0, end + 1).findLastIndex((entry) => entry.kind === "user");
-	return range(state === "open" || asked < 0 ? end : asked, end);
+	let start = asked < 0 ? end : asked;
+	if (extended) {
+		const before = new Map(marks.slice(0, Math.max(0, mark)).map((other) => [key(other.title), other.state]));
+		before.delete(key(title));
+		// If another step was open when this one was reported, the work up to then may be that one's.
+		start = [...before.values()].includes("open") ? b + 1 : a;
+	}
+	const others = [...marks, ...reported].filter((step) => !titled(step));
+	start = Math.max(start, 1 + Math.max(-1, ...others.map((step) => at(step.toEntryId))));
+	// The message that reports an open step is part of it: it can hold work of the step, as a code mode script does.
+	const announced = calling < 0 ? end : calling;
+	if (state === "open") return range(Math.min(start, announced), announced);
+	return start <= end ? range(start, end) : "another step was reported since its work; give from and to";
 }
 export class Engine {
 	readonly settings = settings();
@@ -730,24 +781,26 @@ export class Engine {
 	}
 	/** The model reports a work step as completed or open, which decides what a later reduction may replace. */
 	async step(conv: Conversation, request: StepRequest, ctx: Context) {
+		const title = stepTitle(request.title);
 		return this.state(conv.id).serialize(async () => {
 			const view = await contextWithNotebook(conv, ctx);
 			const { marks, chapters } = artifacts(view.entries, view.head?.id);
 			const { correction, state: status } = request;
 			if (correction !== undefined && !cite(correction, await userMessages(conv, ctx)))
 				throw new Error("correction must quote a user message exactly or give its entry ID.");
-			const range = stepRange(bind(view, view.messages).entries, marks, chapters, request);
+			const range = stepRange(bind(view, view.messages).entries, marks, chapters, { ...request, title });
+			if (typeof range === "string") return `Nothing recorded for step "${title}": ${range}.`;
 			const mark: StepMarkRecord = {
 				version,
 				timestamp: Date.now(),
 				...range,
 				state: status,
 				source: correction === undefined ? "model" : "user",
-				title: request.title,
+				title,
 			};
 			if (!(await commitAt(conv, view.head?.id, (tx) => append(tx, conv.id, "step", mark), ctx)))
 				throw new Error("The conversation was reset or compacted meanwhile. Repeat the step call.");
-			return `Step "${request.title}" is ${status}: entries ${range.fromEntryId} to ${range.toEntryId}.`;
+			return `Step "${title}" is ${status}: entries ${range.fromEntryId} to ${range.toEntryId}.`;
 		});
 	}
 	async undo(conv: Conversation, id: string, ctx: Context) {

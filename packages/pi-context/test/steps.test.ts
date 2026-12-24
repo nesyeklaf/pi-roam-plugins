@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { Message } from "@earendil-works/pi-roam/v1/worker";
+import { stepRange, stepTitle } from "../src/engine.ts";
 import { resolveConfig } from "../src/policy.ts";
 import { hiddenBy, stepState } from "../src/steps.ts";
 import type { ChapterCard, CutRecord, ReplacementCut, StepMarkRecord, WorkStep } from "../src/types.ts";
@@ -115,6 +116,174 @@ describe("finished steps", () => {
 		assert.equal(current([card(2, 7, [step("task", "open", 2, 7), step("part", "completed", 4, 5)])]), "2");
 		// One that ended before later finished work does not.
 		assert.equal(current([card(2, 7, [step("b", "open", 2, 3), step("c", "completed", 4, 7)])]), undefined);
+	});
+});
+
+describe("ranges inferred for a step report", () => {
+	/** A conversation as the tool sees it: each report is one more call, after the work done so far. */
+	function session(chapters: ChapterCard[] = []) {
+		const messages: Message[] = [user("goal")];
+		const marks: StepMarkRecord[] = [];
+		const entries = () => scopeOf(messages, claude, []).entries;
+		const idOf = (id: string) => entries().find((e) => JSON.stringify(e.toolCalls ?? []).includes(`"${id}"`))?.id;
+		let reports = 0;
+		return {
+			marks,
+			entries,
+			work: (...ids: string[]) => messages.push(...ids.flatMap((id) => round(id, 1))),
+			ask: (text: string) => messages.push(user(text)),
+			/** The calls of one message share it, as two reports of one script do. */
+			report(title: string, state: WorkStep["state"], sameCall = false) {
+				if (!sameCall) messages.push(...round(`report${++reports}`, 1, "ok", "step"));
+				const range = stepRange(entries(), marks, chapters, { title, state });
+				if (typeof range === "string") return range;
+				marks.push({ ...mark(0, 0, state), ...range, title });
+				return [range.fromEntryId, range.toEntryId];
+			},
+			/** The work whose originals a replacement may take. */
+			done() {
+				const all = entries();
+				const { done } = stepState(all, chapters, marks);
+				const calls = [...done].flatMap((i) => all[i]?.toolCalls?.map((c) => c.toolCallId) ?? []);
+				return calls.filter((id) => !id.startsWith("report")).sort();
+			},
+			call: (id: string) => idOf(id),
+		};
+	}
+
+	it("starts after the report of another step, so a completion closes no open one", () => {
+		const s = session();
+		s.work("b1", "b2");
+		s.report("B", "open");
+		s.work("c1");
+		s.report("C", "completed");
+		assert.ok(Number(s.marks[1]?.fromEntryId) > Number(s.marks[0]?.toEntryId));
+		assert.deepEqual(s.done(), ["c1"]);
+	});
+
+	it("gives each step its own work, and an open one all of it", () => {
+		const s = session();
+		for (const title of ["one", "two", "three"]) {
+			s.work(title);
+			s.report(title, "completed");
+		}
+		s.work("r1", "r2", "r3", "r4");
+		assert.deepEqual(s.report("four", "open"), [s.call("report3"), s.call("report4")]);
+		assert.deepEqual(s.done(), ["one", "three", "two"]);
+		// Completed without another report in between, it takes that work with it.
+		s.report("four", "completed");
+		assert.deepEqual(s.done(), ["one", "r1", "r2", "r3", "r4", "three", "two"]);
+	});
+
+	it("does not give a step the work that another one, still open, may have done", () => {
+		const s = session();
+		s.work("a1");
+		s.report("A", "open");
+		s.work("b1");
+		s.report("B", "open");
+		s.work("b2");
+		s.report("B", "completed");
+		assert.deepEqual(s.done(), ["b2"]);
+	});
+
+	it("starts after an open step of the historian, unless it has the same title", () => {
+		const open = () => session([card(2, 3, [step("A", "open", 2, 3)])]);
+		const other = open();
+		other.work("a1", "c1");
+		other.report("C", "completed");
+		assert.deepEqual(other.done(), ["c1"]);
+		const same = open();
+		same.work("a1", "a2");
+		same.report("a", "completed");
+		assert.deepEqual(same.done(), ["a1", "a2"]);
+	});
+
+	it("records no completion without work of its own, and an open step on the message that announces it", () => {
+		const s = session();
+		s.work("a1");
+		s.report("A", "completed");
+		assert.match(s.report("B", "completed", true) as string, /give from and to/);
+		assert.deepEqual(s.report("C", "open", true), [s.call("report1"), s.call("report1")]);
+	});
+
+	it("does not give a later step the rework of a reopened one", () => {
+		const s = session();
+		s.work("a1");
+		s.report("A", "completed");
+		s.ask("A is wrong");
+		s.report("A", "open");
+		s.work("a2");
+		s.work("c1");
+		assert.match(s.report("C", "completed") as string, /step "A" is still open/);
+		assert.deepEqual(s.done(), []);
+		// Completed again, it takes its rework, and the next step is recorded as before.
+		s.report("A", "completed");
+		s.work("d1");
+		s.report("D", "completed");
+		assert.deepEqual(s.done(), ["a1", "a2", "c1", "d1"]);
+	});
+
+	it("does not give a later step the work of one announced before it", () => {
+		const s = session();
+		s.work("x1");
+		s.report("X", "completed");
+		// Announced right after another report, which is no work of A.
+		s.report("A", "open");
+		s.work("a1", "c1");
+		assert.match(s.report("C", "completed") as string, /step "A" is still open/);
+		assert.deepEqual(s.done(), ["x1"]);
+	});
+
+	it("does not give a step with an open mark the rework of one reopened since", () => {
+		const s = session();
+		s.work("a1");
+		s.report("A", "completed");
+		s.work("b1");
+		s.report("B", "open");
+		s.report("A", "open");
+		s.work("a2");
+		assert.match(s.report("B", "completed") as string, /step "A" is still open/);
+		assert.ok(!s.done().includes("a2"));
+	});
+
+	it("completes a step reported open with its own work, although another one is reopened", () => {
+		const s = session();
+		s.work("a1");
+		s.report("A", "completed");
+		s.report("A", "open");
+		s.work("a2", "b1");
+		s.report("B", "open");
+		s.work("b2");
+		assert.ok(Array.isArray(s.report("B", "completed")));
+		assert.deepEqual(s.done(), ["b2"]);
+	});
+
+	it("keeps the message that reports an open step out of the next one", () => {
+		const s = session();
+		s.work("b1");
+		s.report("B", "open");
+		s.work("c1");
+		s.report("C", "completed");
+		assert.ok(Number(s.marks[1]?.fromEntryId) > Number(s.call("report1")));
+		assert.deepEqual(s.done(), ["c1"]);
+	});
+
+	it("does not make more current than the last request by an open mark", () => {
+		const s = session();
+		s.work("old1", "old2");
+		s.ask("another thing");
+		s.work("new1");
+		s.report("X", "open");
+		const all = s.entries();
+		const asked = all.findLastIndex((e) => e.kind === "user");
+		assert.equal(stepState(all, [], s.marks).currentFrom, asked);
+		assert.equal(s.marks[0]?.fromEntryId, all[asked]?.id);
+	});
+
+	it("shortens a long title the same way each time", () => {
+		assert.equal(stepTitle("x".repeat(120)).length, 120);
+		assert.equal(stepTitle(`${"x".repeat(200)} `), `${"x".repeat(119)}…`);
+		assert.equal(stepTitle(stepTitle("y".repeat(200))), stepTitle("y".repeat(200)));
 	});
 });
 

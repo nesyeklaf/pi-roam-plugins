@@ -94,9 +94,9 @@ function tools(engine: () => Engine): CodeModeTool[] {
 		defineTool({
 			name: agentTool(ContextTools.name, "step"),
 			description:
-				"Report a finished work step, whose details may then be shortened. Reopen it (state open) as soon as the user questions or corrects its result. from/to: entry IDs, else inferred. correction: that user message.",
+				"Report a finished work step, whose details may then be shortened. Reopen it (state open) as soon as the user questions or corrects its result. from/to: entry IDs, else the work since the last step report. correction: that user message.",
 			parameters: obj({
-				title: str({ min: 1, max: 120 }),
+				title: str({ min: 1 }),
 				state: oneOf("completed", "open"),
 				from: opt(str({ max: 64 })),
 				to: opt(str({ max: 64 })),

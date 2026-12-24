@@ -472,7 +472,7 @@ it("records step reports with their range, and reads a chapter by its ID", { tim
 	await s.ask("Please parse the logs.");
 	const open = await step("start", { title: "Parse", state: "open" });
 	assert.deepEqual([open.mark.state, open.mark.source, open.mark.title], ["open", "model", "Parse"]);
-	assert.equal(open.mark.fromEntryId, open.mark.toEntryId);
+	assert.equal(open.mark.fromEntryId, (await users()).at(-1));
 	await s.ask("continue");
 	const completed = await step("done now", { title: "parse", state: "completed" });
 	assert.match(completed.result.text, /is completed: entries/);
@@ -486,7 +486,8 @@ it("records step reports with their range, and reads a chapter by its ID", { tim
 	await step("open A", { title: "A", state: "open" });
 	await step("open B", { title: "B", state: "open" });
 	const a = await step("A is done", { title: "A", state: "completed" });
-	assert.equal(a.mark.fromEntryId, (await users()).at(-1));
+	assert.match(a.result.text, /Nothing recorded .* step "B" is still open/);
+	assert.deepEqual([a.mark.title, a.mark.state], ["B", "open"]);
 
 	const reopened = await step("That parse was wrong, redo it.", {
 		title: "Parse",
@@ -497,6 +498,12 @@ it("records step reports with their range, and reads a chapter by its ID", { tim
 		[reopened.mark.source, reopened.mark.fromEntryId, reopened.mark.toEntryId],
 		["user", completed.mark.fromEntryId, completed.mark.toEntryId],
 	);
+	const title = "Sort the findings by file and line ".repeat(5);
+	const long = await step("name it", { title, state: "open" });
+	assert.ok(!long.result.isError, long.result.text);
+	assert.equal(long.mark.title!.length, 120);
+	assert.ok(long.result.text.includes(`Step "${long.mark.title}" is open`), long.result.text);
+
 	const count = (await s.rows("roamkit.context.step")).length;
 	const invented = await step("x", { title: "Parse", state: "open", correction: "the user never wrote this" });
 	assert.ok(invented.result.isError);
