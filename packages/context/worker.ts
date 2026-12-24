@@ -55,7 +55,8 @@ function tools(engine: () => Engine): CodeModeTool[] {
 				startLine: count(),
 				endLine: count(),
 				startColumn: count(),
-				maxChars: count(),
+				// No maximum: historyRead caps a larger request at the page limit.
+				maxChars: opt(int({ min: 1 })),
 			}),
 			structuredOutputSchema: str(),
 			replay: "safe",

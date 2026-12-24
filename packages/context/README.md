@@ -8,6 +8,18 @@ Native Roam port of [nesyeklaf/pi-context v2.1](https://github.com/nesyeklaf/pi-
 - Under **Settings → Agent tools → Pi Context**, enable or disable individual tools per place. These switches do not disable the automatic worker projection. To turn that off use **Plugins → Pi Context**.
 - Code Mode: `api("roamkit__context__tools")`. `history_search({ query, role?, limit? })` searches the calling conversation's branch, including tool text. `history_read({ entryId, startLine?, endLine?, startColumn?, maxChars? })` returns original text. `notebook({ action: "read" | "write" | "append", content? })` keeps 4096 UTF-8 bytes by default. `inspect({})` returns the report as JSON text. No raw thinking, system instructions, image bytes or other conversations are returned. The plugin's history tools can expose tool inputs, outputs and expanded mentions, unlike Roam's built-in history search. Turn them off where this is unwanted.
 
+### Read a long entry
+
+One `history_read` page holds at most 15,000 characters. A larger `maxChars` is reduced to that limit. If text remains, the page ends with the exact next call:
+
+```text
+[entry 412, bash, lines 1-180 of 420, 14962 chars, sha 1f0c9a7be2d4]
+...
+[240 lines remain. Continue: history_read entryId=412 startLine=181 or history_search]
+```
+
+Repeat with the named arguments until a page has no `Continue` line. The joined contents equal the original. If you set `endLine`, every continuation stays inside that range. The output filter keeps these pages whole, including inside a Code Mode result. The `sha` value lets the filter distinguish a real page from text that imitates one.
+
 ## Policy
 
 The working budget is `min(family ceiling, model context window − 20,000)`. Ceilings: Claude 400,000, GPT 272,000, others 254,000. Family recognition uses model IDs, including on Radius. **A configured 400k or 272k window therefore gives a 380k or 252k budget.** This does not change model definitions. Usage estimates learn from input and cache tokens per conversation and model. The initial estimate is 0.28 tokens per character.

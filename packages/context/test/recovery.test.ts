@@ -43,7 +43,8 @@ function readAll(text: string, params: { maxChars?: number; endLine?: number } =
 		const hint = page.text
 			.slice(page.text.indexOf(page.content) + page.content.length)
 			.match(/Continue: history_read entryId=1 startLine=(\d+)(?: startColumn=(\d+))?(?: endLine=(\d+))?\]$/);
-		if (!hint || (params.endLine && Number(hint[1]) > params.endLine)) return { joined, pages };
+		if (!hint) return { joined, pages };
+		assert.ok(Number(hint[1]) <= (params.endLine ?? Number.POSITIVE_INFINITY), "continuation stays in the range");
 		next = {
 			startLine: Number(hint[1]),
 			...(hint[2] ? { startColumn: Number(hint[2]) } : {}),
@@ -60,6 +61,9 @@ it("rebuilds 22589 characters exactly from 16k and 22k requests, one long line, 
 		fill('Grüße 😀 𝒳 "q" \\n\t\n\n', 22589),
 		fill("😀", 22589),
 		`\n\n${fill("y", 15000)}\n\n${fill("z", 7585)}`,
+		fill("crlf line 😀\r\n", 22589),
+		fill("\r\n", 22589),
+		`${"a".repeat(14_999)}\r\n${"b".repeat(7588)}`,
 	];
 	for (const text of texts)
 		for (const maxChars of [16_000, 22_000, 8_000, 4_999]) {
@@ -76,6 +80,26 @@ it("makes progress with tiny pages and keeps a requested range across continuati
 	const lines = Array.from({ length: 3000 }, (_, i) => `line ${i + 1}`);
 	const range = readAll(lines.join("\n"), { endLine: 2000, maxChars: 3000 });
 	assert.equal(range.joined, lines.slice(0, 2000).join("\n"));
+});
+
+it("ends a range that starts inside a line without naming a continuation", () => {
+	const lines = Array.from({ length: 50 }, (_, i) => `line ${i + 1} ${"x".repeat(100)}`);
+	const entries = [result("1", lines.join("\n"))];
+	let next: { startLine: number; startColumn?: number } = { startLine: 3, startColumn: 6 };
+	let joined = "";
+	for (let pages = 0; pages < 20; pages++) {
+		const read = historyRead(entries, { entryId: "1", endLine: 20, maxChars: 700, ...next });
+		joined += (pages && !next.startColumn ? "\n" : "") + read.content;
+		const hint = read.text.match(/Continue: history_read entryId=1 startLine=(\d+)(?: startColumn=(\d+))?/);
+		if (!hint) {
+			assert.equal(joined, lines.slice(2, 20).join("\n").slice(5));
+			assert.ok(!read.text.includes("Continue"), read.text.slice(-200));
+			return;
+		}
+		assert.ok(Number(hint[1]) <= 20, `continuation outside the range: ${hint[0]}`);
+		next = { startLine: Number(hint[1]), ...(hint[2] ? { startColumn: Number(hint[2]) } : {}) };
+	}
+	assert.fail("pagination does not progress");
 });
 
 const page = (id: string, text: string, maxChars = 22_000): string =>
@@ -116,6 +140,15 @@ it("does not exempt output by its looks or by a history call alone", () => {
 	const noise = fill("noise line\n", 40_000);
 	const fake = `[entry 1, bash, lines 1-1 of 1, 14000 chars]\n${noise}`;
 	assert.ok(project(result("5", fake)).length < 10_000);
+	// A script that did read history but prints an imitation, also one built on a genuine header.
+	assert.ok(project(script(fake)).length < 10_000, "a history call does not vouch for an imitation");
+	const genuine = page("1", fill("original\n", 22589));
+	const header = genuine.slice(0, genuine.indexOf("\n") + 1);
+	for (const forged of [header + noise, JSON.stringify(header + noise), genuine.replace("original", "0riginal")])
+		assert.ok(project(script(`${forged}\n${noise}`)).length < 10_000, "changed content is not a page");
+	// Another server's tool of the same name is not Pi Context's.
+	const foreign = { toolName: "mcp__other__history_read" };
+	assert.ok(project(result("6", genuine + noise, foreign)).length < 10_000);
 	assert.ok(project(script(noise)).length < 10_000);
 	const low = resolveConfig({ outputFilterThresholdChars: 2000, outputFilterMaxChars: 1000 });
 	const whole = page("1", fill("a\n", 22589));

@@ -1,5 +1,5 @@
 /** Pure logic of history_search, history_read and notebook. Nothing here touches the system prompt or the raw log. */
-import { HISTORY_PAGE_MAX } from "./read.ts";
+import { HISTORY_PAGE_MAX, pageDigest } from "./read.ts";
 import type { LogEntry, NotebookRecord, ToolCallRef } from "./types.ts";
 import { PI_CONTEXT_SCHEMA_VERSION, PI_CONTEXT_TOOLS } from "./types.ts";
 
@@ -157,7 +157,7 @@ export function formatSearchResult({ query, hits, totalMatches }: HistorySearchR
 	return [`${hits.length} of ${totalMatches} matches for "${query}":`, ...blocks].join("\n\n");
 }
 
-/** startColumn applies to the first line only. The header's char count lets the output filter keep a page whole. */
+/** startColumn applies to the first line only. The header's char count and digest let the output filter keep a page whole. */
 export function historyRead(
 	entries: readonly LogEntry[],
 	params: { entryId: string; startLine?: number; endLine?: number; startColumn?: number; maxChars?: number },
@@ -185,13 +185,14 @@ export function historyRead(
 	const content = trimHalfPairs(body.slice(0, end));
 	const shown = body.slice(0, end).split("\n");
 	const last = from + shown.length - 1;
-	const head = `[entry ${entryId}, ${entry.toolName ?? entry.kind}, lines ${from}-${last} of ${totalLines}, ${content.length} chars]\n${content}`;
+	const head = `[entry ${entryId}, ${entry.toolName ?? entry.kind}, lines ${from}-${last} of ${totalLines}, ${content.length} chars, sha ${pageDigest(content)}]\n${content}`;
 	const nextColumn = (shown.length === 1 ? column : 1) + (shown.at(-1)?.length ?? 0);
 	const cutInLine = end < body.length && body[end] !== "\n";
-	if (!cutInLine && last >= totalLines) return { found: true, content, text: head, totalLines };
+	// The requested range is complete: no hint, even if the entry goes on after endLine.
+	if (!truncated) return { found: true, content, text: head, totalLines };
 	const left = cutInLine ? `${(lines[last - 1]?.length ?? 0) - nextColumn + 1} columns of line ${last} and ` : "";
 	const hint = cutInLine ? readHint(entryId, last, nextColumn) : readHint(entryId, last + 1, 1);
-	const range = truncated && endLine < totalLines ? ` endLine=${endLine}` : "";
+	const range = endLine < totalLines ? ` endLine=${endLine}` : "";
 	const text = `${head}\n[${left}${totalLines - last} lines remain. Continue: ${hint}${range}]`;
 	return { found: true, content, text, totalLines };
 }

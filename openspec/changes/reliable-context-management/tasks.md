@@ -44,9 +44,9 @@ Paths such as `src/`, `test/`, `worker.ts` and `README.md` are relative to `pack
 ## 6. P1: Recover the full original text
 
 - [x] 6.1 Provide recovery fixtures. `test/recovery.test.ts` and `test/recovery-harness.test.ts` cover Unicode, long lines, range boundaries and bundled Code Mode output.
-- [ ] 6.2 Check `worker.ts` and `src/tools.ts` against both 16k and 22k requests. Pages of at most 15,000 content characters must reconstruct all 22,589 characters without stalls or incorrect continuation.
-- [ ] 6.3 Distinguish genuine history pages from unrelated text in `src/read.ts`. Test mixed, bundled and imitated results in Roam. Verify no truncation loop, filter bypass or access to a foreign branch.
-- [ ] 6.4 Document the continuation and page limit in `README.md` and follow the example through the final page in the test environment.
+- [x] 6.2 Check `worker.ts` and `src/tools.ts` against both 16k and 22k requests. Pages of at most 15,000 content characters must reconstruct all 22,589 characters without stalls or incorrect continuation.
+- [x] 6.3 Distinguish genuine history pages from unrelated text in `src/read.ts`. Test mixed, bundled and imitated results in Roam. Verify no truncation loop, filter bypass or access to a foreign branch.
+- [x] 6.4 Document the continuation and page limit in `README.md` and follow the example through the final page in the test environment.
 
 ## 7. P2: Reduce by completed work step
 

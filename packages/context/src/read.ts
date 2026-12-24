@@ -1,4 +1,5 @@
 /** Output filter, nested-call extraction and visible-only delta reads. Pure functions: the raw log stays untouched. */
+import { createHash } from "node:crypto";
 import { posix } from "node:path";
 import { DEFAULT_CONFIG } from "./policy.ts";
 import type { ContextConfig, LogEntry, NestedCallInfo, ToolCallRef } from "./types.ts";
@@ -101,12 +102,18 @@ const splitsPair = (text: string, at: number): boolean => /^[\uDC00-\uDFFF]/.tes
 
 /** Largest content of one history_read page. */
 export const HISTORY_PAGE_MAX = 15_000;
-const HISTORY_READ = /(?:^|__)history_read$/;
-const PAGE_HEADER = /\[entry [^\s,\]]+, [^\n]*?, lines \d+-\d+ of \d+, (\d+) chars\]\n/y;
+const HISTORY_READ = /^(?:roamkit__context__tools__)?history_read$/;
+const PAGE_HEADER = /\[entry [^\s,\]]+, [^\n]*?, lines \d+-\d+ of \d+, (\d+) chars, sha ([0-9a-f]{12})\]\n/y;
 const PAGE_FOOTER = /\n\[[^\n]*lines remain\. Continue: [^\n]*\]/y;
 const JSON_STRING = /"[^"\\]*(?:\\.[^"\\]*)*"/y;
 
 type Span = readonly [start: number, end: number];
+
+/**
+ * In every page header. A script's result does not record what its history_read calls returned, so this is what tells
+ * a page from text that only looks like one.
+ */
+export const pageDigest = (content: string): string => createHash("sha256").update(content).digest("hex").slice(0, 12);
 
 /** The complete history_read page that starts at `at`, if any. */
 function pageAt(text: string, at: number): { end: number; chars: number } | undefined {
@@ -115,7 +122,7 @@ function pageAt(text: string, at: number): { end: number; chars: number } | unde
 	if (!header) return;
 	const chars = Number(header[1]);
 	let end = PAGE_HEADER.lastIndex + chars;
-	if (end > text.length) return;
+	if (end > text.length || pageDigest(text.slice(PAGE_HEADER.lastIndex, end)) !== header[2]) return;
 	PAGE_FOOTER.lastIndex = end;
 	if (PAGE_FOOTER.test(text)) end = PAGE_FOOTER.lastIndex;
 	return { end, chars };

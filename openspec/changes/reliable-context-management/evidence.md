@@ -34,3 +34,9 @@ Waiting for `abortTask` with a context that the abort does not cancel deadlocks 
 `test/historian.test.ts`, `test/policy.test.ts` and `test/wiring.test.ts`, 23 of 23 with the engine integrated. Without a model list the only model gets one call per run, so one failure starts the two-minute pause.
 
 Possible cause of the missing chapters in 0.1.0: it capped the output at 1,800 tokens, which on adaptive Claude models also has to cover thinking, and discarded truncated answers. A test of the real request builder shows the cap. Whether this caused the observed failure is unproven until task 5.9.
+
+## 6.2 to 6.4 History recovery
+
+`test/recovery.test.ts`, `test/recovery-harness.test.ts` and `test/fork.test.ts`, 10 of 10 on both builds. The harness test follows the `Continue` calls to the last page and rebuilds all 22,589 characters with requested sizes of 16,000, 22,000 and 2,000,000,000. Sibling forks, later parent entries and a new conversation cannot read each other.
+
+Page headers now carry a digest, because any script that called `history_read` could exempt an imitated page from the filter. The digest is not secret: a script can compute it on purpose and gains at most one page of 15,000 characters. Not tested: a conversation of a subagent started by the subagents plugin.
