@@ -37,7 +37,7 @@ Paths such as `src/`, `test/`, `worker.ts` and `README.md` are relative to `pack
 - [x] 5.4 Run `test/cycle.test.ts` and `test/wiring.test.ts` against the integrated version. Observe a committed chapter in an answered request after restart. Do not count omitted chapters or cancelled requests.
 - [x] 5.5 Set `historianStartRatio` to 0.5 in `src/policy.ts`. Verify the start at 190,000 and 126,000 tokens, no change to the main request before 90%, and the unchanged tool-output pruning ratios.
 - [x] 5.6 Replace the implicit light model in `selectHistorianModels` with an ordered list per provider and accept the existing single value. Verify order, skipping of unavailable and undersized models, the pause after the last entry and zero calls to unlisted models. Without a list only the main model is called.
-- [ ] 5.7 Add the model order to the Pi Context settings page. First verify that the worker can read a stored per-place setting. Test saving, a restart and a model that is no longer offered.
+- [x] 5.7 Add the model order to the Pi Context settings page. First verify that the worker can read a stored per-place setting. Test saving, a restart and a model that is no longer offered.
 - [x] 5.8 Document start, model order, pauses, the missing usage total and diagnostic interpretation in `README.md`. Verify zero extra calls and a working fallback with the historian disabled.
 - [ ] 5.9 Only with explicit approval and a fixed cost ceiling, use synthetic data on the affected provider. Record the failure phase or confirmed use. Fix only demonstrated causes and retest. Without approval the live finding remains open.
 
@@ -58,15 +58,15 @@ Start groups 7 to 9 only after groups 1 to 6 pass, so failures can be traced to 
 
 ## 8. P2: Archive old chapters
 
-- [ ] 8.1 Keep the newest chapters within the 16,000-token budget and move older ones to the index. With 50 chapters of 1,800 tokens, verify the budget, the index limit and that every archived range is accounted for.
-- [ ] 8.2 Let `history_read` read a chapter by its ID. Verify the text, the source IDs, the page limit and rejection of chapters from another branch.
+- [x] 8.1 Keep the newest chapters within the 16,000-token budget and move older ones to the index. With 50 chapters of 1,800 tokens, verify the budget, the index limit and that every archived range is accounted for.
+- [x] 8.2 Let `history_read` read a chapter by its ID. Verify the text, the source IDs, the page limit and rejection of chapters from another branch.
 
 ## 9. P2: Standing rules
 
-- [ ] 9.1 Add rule records and a tool to add and replace rules. Verify the required user message, rejection of rules from tool output, replacement on correction, the size limit without silent loss and the lifetime across compaction, restart and reset.
-- [ ] 9.2 Include the current list in every main request without changing the cached prefix while the list is unchanged. Verify this in the messages sent before and after an archive step.
-- [ ] 9.3 Add the list with add, edit and remove to the side pane for people who may edit the session. In `test/pane.test.tsx` verify that a user edit reaches the next request and that the model cannot reverse it without a later user message.
-- [ ] 9.4 Document work steps, the archive and rules in `README.md`.
+- [x] 9.1 Add rule records and a tool to add and replace rules. Verify the required user message, rejection of rules from tool output, replacement on correction, the size limit without silent loss and the lifetime across compaction, restart and reset.
+- [x] 9.2 Include the current list in every main request without changing the cached prefix while the list is unchanged. Verify this in the messages sent before and after an archive step.
+- [x] 9.3 Add the list with add, edit and remove to the side pane for people who may edit the session. In `test/pane.test.tsx` verify that a user edit reaches the next request and that the model cannot reverse it without a later user message.
+- [x] 9.4 Document work steps, the archive and rules in `README.md`.
 
 ## 10. Integration acceptance for 0.2.0
 

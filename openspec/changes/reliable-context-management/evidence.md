@@ -31,7 +31,7 @@ Waiting for `abortTask` with a context that the abort does not cancel deadlocks 
 
 ## Full run
 
-At the commit that last changed this section: `npm run check` clean, `npm test` 145 of 145 on npm 1.11.0 and on `main-35a7bfff`, `npm run test:page` 4 of 4.
+At `19f7f68`: `npm run check` clean, `npm test` 213 of 213 on npm 1.11.0, `npm run test:page` 8 of 8. At `61d648c`: 213 of 213 on `main-d4b13774a159-dismiss-56214fbf091f`.
 
 ## 2.2 Notebook
 
@@ -74,7 +74,7 @@ Possible cause of the missing chapters in 0.1.0: it capped the output at 1,800 t
 
 `test/wiring.test.ts` compares the Inspector report with the scripted provider's own call log, including after a restart. A secret marker in a provider error and in a prompt does not appear in stored records or the report. `test/settings.test.ts` and `test/settings-page.test.tsx`: a stored order reaches the worker without a restart, only a person can change it, and an unreadable list turns the historian off. Not checked yet: the pages in a real browser.
 
-**Reopened (5.7):** a second review of `eada972` replaced the listed model while the historian worked through a backlog. Three more calls still went to the removed model.
+A review of `eada972` found that the historian kept a removed model while it worked through a backlog. It now stops after the running call (`test/compaction.test.ts`). `scripts/active-pages.mjs` runs separate page tests in `test-active/` on the active build, which lacks the module that `test/*.test.tsx` needs: 5 of 5 pass.
 
 ## 5.5 Early start
 
@@ -85,3 +85,9 @@ Possible cause of the missing chapters in 0.1.0: it capped the output at 1,800 t
 `test/recovery.test.ts`, `test/recovery-harness.test.ts` and `test/fork.test.ts`, 10 of 10 on both builds. The harness test follows the `Continue` calls to the last page and rebuilds all 22,589 characters with requested sizes of 16,000, 22,000 and 2,000,000,000. Sibling forks, later parent entries and a new conversation cannot read each other.
 
 Page headers now carry a digest, because any script that called `history_read` could exempt an imitated page from the filter. The digest is not secret: a script can compute it on purpose and gains at most one page of 15,000 characters. Not tested: a conversation of a subagent started by the subagents plugin.
+
+## 8 and 9 Archive and standing rules
+
+An independent review approved the archive, reading a chapter by ID and the standing rules, the rules at `61d648c`. Tests: `test/archive.test.ts`, `test/rules.test.ts`, `test/pane-access.test.ts`, `test/pane.test.tsx`. Earlier versions of the rules accepted text from a mentioned file, a widget script and another plugin as the user's words, and let a queued message override a later change in the side pane. Both are now tests.
+
+Limits: Pi Context cannot check that a rule means the same as the cited message; the side pane shows an excerpt. Text of a prompt template counts as typed. Whether a real model uses the `rules` and `step` tools well is not known.
