@@ -25,8 +25,6 @@ Forking doesn't send a message or run tools. If you fork at your own prompt, the
 
 ## Install
 
-Only Pi owners can install plugins. If Pi Roam isn't running, start it with `pi-roam start`.
-
 `roamkit.fork` works on its own. Install it from npm or a local checkout, not both.
 
 ### [npm](https://www.npmjs.com/package/@nesyeklaf/pi-roam-fork)

@@ -10,8 +10,6 @@ TODO: Walk through one real task. Name the control, give an example and describe
 
 ## Install
 
-Only Pi owners can install plugins. If Pi Roam isn't running, start it with `pi-roam start`.
-
 ### Local checkout
 
 Run this command from the [repository root](https://github.com/nesyeklaf/pi-roam-plugins). Keep the checkout in place because Pi Roam loads the plugin directly from it.
