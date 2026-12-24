@@ -14,7 +14,7 @@ The historian MUST start preparing chapters once the request reaches 50% of the 
 - **THEN** the historian may start, and the main request keeps the original entries until a reduction rule applies
 
 ### Requirement: Bounded attempts without a usage total
-The historian MUST check the selected model window including output and a 120-second deadline for each attempt, and make at most three attempts per run. Three consecutive failed attempts start a pause that survives restarts and grows with further failures up to one hour. Successful chapters do not count toward the pause. There is no hourly or token total. No background call is allowed when disabled.
+The historian MUST check the selected model window including output and a 120-second deadline for each attempt, and make at most three attempts per run. A run repeats a shorter model list in order until it succeeds or three attempts have failed. Three consecutive failed attempts start a pause that survives restarts, including a restart during a call, and grows with further failures up to one hour. Successful chapters do not count toward the pause. There is no hourly or token total. No background call is allowed when disabled.
 
 #### Scenario: Persistent failure
 - **WHEN** a provider fails every attempt across three handoffs and a restart
@@ -35,12 +35,12 @@ The historian MUST check the selected model window including output and a 120-se
 - **THEN** no historian calls occur and emergency projection remains available
 
 ### Requirement: User-ordered models
-The user MUST be able to order the historian models per provider in the Pi Context settings. The historian tries them in that order and calls no other model. Without a list it uses the session's main model.
+The user MUST be able to order up to three historian models per provider in the Pi Context settings. The historian tries them in that order and calls no other model. An unreadable configuration or an invalid list turns the historian off instead of falling back to other models. Without a list it uses the session's main model.
 
 #### Scenario: First model unavailable
 - **GIVEN** the order Sonnet, then Haiku, while the session runs on Opus
 - **WHEN** Sonnet is unavailable or its window is too small
-- **THEN** the historian tries Haiku, and if that fails too it pauses without calling Opus
+- **THEN** the historian tries Haiku, and if three attempts fail it pauses without calling Opus
 
 #### Scenario: No list
 - **WHEN** the user has not set an order for the provider

@@ -15,10 +15,10 @@ One `history_read` page holds at most 15,000 characters. A larger `maxChars` is 
 ```text
 [entry 412, bash, lines 1-180 of 420, 14962 chars, sha 1f0c9a7be2d4]
 ...
-[240 lines remain. Continue: history_read entryId=412 startLine=181 or history_search]
+[240 lines remain. Continue: history_read entryId=412 startLine=181]
 ```
 
-Repeat with the named arguments until a page has no `Continue` line. The joined contents equal the original. If you set `endLine`, every continuation stays inside that range. The output filter keeps these pages whole, including inside a Code Mode result. The `sha` value lets the filter distinguish a real page from text that imitates one.
+Repeat with the named arguments until a page has no `Continue` line. Join the contents without a separator, or with a line break when the next page starts at a new line. The result equals the original. If you set `endLine`, every continuation stays inside that range. The output filter keeps these pages whole, including inside a Code Mode result. The `sha` value lets the filter distinguish a real page from text that imitates one.
 
 ## Policy
 

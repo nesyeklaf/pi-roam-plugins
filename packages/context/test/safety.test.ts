@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { it } from "node:test";
 import type { ContextView, EntryRecord, Message } from "@earendil-works/pi-roam/v1/worker";
 import { coveredEnd, uncoveredRanges } from "../src/coverage.ts";
-import { selectNextChapterChunk } from "../src/historian.ts";
+import { buildHandoffCut, selectNextChapterChunk } from "../src/historian.ts";
 import { resolveConfig } from "../src/policy.ts";
-import { PI_CONTEXT_SCHEMA_VERSION as version } from "../src/types.ts";
+import { type CutRecord, PI_CONTEXT_SCHEMA_VERSION as version } from "../src/types.ts";
 import { advance, loadScope, project, render } from "../src/view.ts";
 
 const model = { id: "claude-test", provider: "opaque-roam-key", contextWindow: 1_000_000 };
@@ -116,7 +116,10 @@ it("never treats a later chapter as coverage of the entries before it", () => {
 	const scope = { ...loadScope(context(messages), messages, model, small, false), chapters: [card(3, 4)] };
 	assert.equal(coveredEnd(scope.entries, scope.chapters), 0);
 	assert.equal(coveredEnd(scope.entries, [card(3, 4), card(1, 2)]), 4);
-	assert.deepEqual(uncoveredRanges(scope.entries, scope.chapters, 6), ["1 to 2", "5 to 6"]);
+	assert.deepEqual(uncoveredRanges(scope.entries, scope.chapters, 6), [
+		{ from: 0, to: 1 },
+		{ from: 4, to: 5 },
+	]);
 	const tail = new Set(["12"]);
 	const chunk = selectNextChapterChunk({ ...scope, protectedTailIds: tail });
 	assert.equal(chunk?.fromEntryId, "1");
@@ -126,7 +129,9 @@ it("never treats a later chapter as coverage of the entries before it", () => {
 	const text = added[0].kind === "handoff" ? added[0].handoffText : "";
 	assert.match(text, /correction: never touch prod/);
 	assert.match(text, /## Chapter 3 to 4 \(summary by p\/m/);
-	assert.match(text, /without a chapter, by entryId\n1 to 2\n5 to 11\n/);
+	assert.match(text, /not summarized here, by entryId\n1 to 2: user "original goal"; reply "decision: keep v2/);
+	assert.match(text, /\n5 to 11: user "correction: never touch prod/);
+	assert.match(text, /Before you act on a topic or file .* read its entries\. .* ask the user\./);
 });
 
 it("keeps unresolved errors and pairs parallel, missing and synthetic results across a cut", () => {
@@ -164,4 +169,140 @@ it("keeps a result's call when the tail starts between them", () => {
 	const scope = { ...loadScope(context(messages), messages, model, small, false), chapters };
 	const cut = advance({ ...scope, maxContext: 3_400 }, 1).added[0];
 	assert.equal(cut.kind === "handoff" && cut.firstKeptEntryId, "3");
+});
+
+const cutText = (cut: CutRecord | undefined) => (cut?.kind === "handoff" ? cut.handoffText : "");
+function deepFreeze<T>(value: T): T {
+	if (value && typeof value === "object") for (const child of Object.values(value)) deepFreeze(child);
+	return Object.freeze(value);
+}
+const chatter = (count: number) => Array.from({ length: count }, () => assistant(long));
+/** The fallback handoff that keeps only the last message. */
+function fallbackText(scope: ReturnType<typeof loadScope>) {
+	const protectedTailIds = new Set([scope.entries.at(-1)?.id ?? ""]);
+	const fileLists = { readFiles: [], modifiedFiles: [] };
+	const carried = { notebook: "", fileLists, protectedTailIds, tokensBefore: 1 };
+	return cutText(buildHandoffCut({ ...scope, ...carried, trigger: "fallback-cut" }));
+}
+
+it("rejects a swap that stays over the limit and commits only the fallback, without touching its input", () => {
+	const messages = [user("goal"), ...chatter(8), user("last question")];
+	// Covers enough to shrink the view a lot, but what is left is still above 95%.
+	const chapters = [card(1, 3)];
+	const base = { ...loadScope(context(messages), messages, model, small, false), chapters, maxContext: 15_000 };
+	const scope = deepFreeze(base);
+	const before = JSON.stringify(scope);
+	const { view, added } = advance(scope, 1);
+	assert.deepEqual(
+		added.map((cut) => cut.trigger),
+		["fallback-cut"],
+	);
+	assert.ok(view.tokens.total < 0.95 * scope.maxContext);
+	assert.equal(JSON.stringify(scope), before);
+	// Selection ends where nothing shrinks any more.
+	assert.deepEqual(advance({ ...scope, cuts: added }, 2).added, []);
+});
+
+it("does not let a prune that frees nothing stand in front of the fallback", () => {
+	const messages = [user("goal"), ...chatter(8), user("last question")];
+	const config = resolveConfig({ ...small, coldPruneMinTokens: 0, coldPruneMinSavings: 0 });
+	const scope = loadScope(context(messages), messages, model, config, true);
+	assert.deepEqual(
+		advance(scope, 1).added.map((cut) => cut.trigger),
+		["fallback-cut"],
+	);
+});
+
+it("reports chapters that are left out, stale or from another branch as gaps", () => {
+	const messages = [user("goal: keep the schema"), ...chatter(7), user("last question")];
+	const step = { title: "database schema", state: "open", fromEntryId: "1", toEntryId: "2" } as const;
+	// Card 1-2 does not fit the chapter budget, one card ends on an unknown entry, one is from another branch.
+	const chapters = [{ ...card(1, 2), steps: [step] }, card(3, 4), card(5, 99), card(98, 99)];
+	const config = resolveConfig({ ...small, chapterBudgetTokens: 15 });
+	const scope = { ...loadScope(context(messages), messages, model, config, false), chapters };
+	const text = fallbackText(scope);
+	assert.match(text, /## Chapter 3 to 4 /);
+	assert.doesNotMatch(text, /card 1-2|card 5-99|card 98-99/);
+	assert.match(text, /\n1 to 2: steps "database schema" \(open\); user "goal: keep the schema"/);
+	assert.match(text, /\n5 to 8: reply "earlier work/);
+});
+
+it("orders coverage by the branch, not by entry ID", () => {
+	const entries = ["7", "3", "9"].map((id) => ({ id, parentId: null, timestamp: 0, kind: "user", text: id }) as const);
+	assert.deepEqual(uncoveredRanges(entries, [card(3, 9)], 3), [{ from: 0, to: 0 }]);
+	assert.equal(coveredEnd(entries, [card(3, 9)]), 0);
+	assert.equal(coveredEnd(entries, [card(7, 3)]), 2);
+});
+
+it("names every range when there are more gaps than it lists", () => {
+	const messages = [...Array.from({ length: 80 }, (_, i) => user(`request ${i + 1}`)), user("last")];
+	const chapters = Array.from({ length: 30 }, (_, i) => card(2 * i + 2, 2 * i + 2));
+	const scope = loadScope(context(messages), messages, model, small, false);
+	const text = fallbackText({ ...scope, chapters });
+	const gaps = text.split("## Archived and not summarized here, by entryId\n")[1]?.split("\n") ?? [];
+	assert.equal(gaps.length, 21);
+	assert.match(gaps[0] ?? "", /^1 to 23: .*\(12 older gaps and what lies between them\)$/);
+	assert.match(gaps[19] ?? "", /^61 to 80: /);
+});
+
+it("keeps reordered parallel rounds, system updates and unresolved errors intact", () => {
+	const system: Message = { role: "system", content: "use metric units", timestamp: ++clock };
+	const logged = [
+		user("goal"),
+		assistant(long, "a", "b"),
+		result("a", "first"),
+		result("b", "second"),
+		system,
+		...[1, 2, 3, 4].flatMap((n) => [assistant("", `e${n}`), result(`e${n}`, `failure ${n}`, true)]),
+		assistant("", "fixed"),
+		result("fixed", "broken once", true),
+		...chatter(7),
+		assistant("", "p", "q"),
+		result("p", "kept p"),
+		result("q", "kept q"),
+		user("last question"),
+		assistant("", "again"),
+		result("again", "ok"),
+	];
+	// The later success of the same command resolves the error, although it stays behind the cut.
+	const retry = logged.findLast((m) => m.role === "assistant") as Extract<Message, { role: "assistant" }>;
+	retry.content = [{ type: "toolCall", id: "again", name: "bash", arguments: { command: "run fixed" } }];
+	const view = context(logged);
+	const request = [...logged];
+	const p = request.findIndex((m) => m.role === "toolResult" && m.toolCallId === "p");
+	[request[p], request[p + 1]] = [request[p + 1] as Message, request[p] as Message];
+	const scope = loadScope({ ...view, messages: request }, request, model, small, false);
+	const { view: after, added } = advance(scope, 1);
+	assert.equal(added[0]?.trigger, "fallback-cut");
+	const out = render(request, after);
+	assertPaired(out);
+	assert.ok(out.includes(system));
+	const kept = out.flatMap((m) => (m.role === "toolResult" ? [m.toolCallId] : []));
+	assert.deepEqual(kept, ["q", "p", "again"]);
+	const text = cutText(added[0]);
+	for (const n of [2, 3, 4]) assert.match(text, new RegExp(`failure ${n}`));
+	// The fourth error is not quoted any more, but still named.
+	assert.match(text, /## Other tool errors not seen resolved, by entryId\n7\n/);
+	assert.doesNotMatch(text, /broken once/);
+});
+
+it("keeps the call of a result when the provider reuses call IDs", () => {
+	const messages = [
+		user("goal"),
+		assistant(long),
+		assistant("", "c0"),
+		user("steer"),
+		result("c0", "first result"),
+		assistant(long),
+		assistant("", "c0"),
+		result("c0", "second result"),
+		user("last question"),
+	];
+	// The chapter ends between the first call and its result.
+	const scope = { ...loadScope(context(messages), messages, model, small, false), chapters: [card(1, 4)] };
+	const { view, added } = advance({ ...scope, maxContext: 7_800 }, 1);
+	assert.equal(added[0]?.kind === "handoff" && added[0].firstKeptEntryId, "3");
+	const out = render(messages, view);
+	assertPaired(out);
+	assert.match(JSON.stringify(out), /first result/);
 });

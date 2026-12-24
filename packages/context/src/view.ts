@@ -71,7 +71,8 @@ export function nextStep(view: View, timestamp: number): { cut?: CutRecord | und
 	const isHeld = view.cuts.some((cut) => view.undone.has(cut.id) && total < cut.tokensBefore * 1.1);
 	if (isHeld && !over(config.fallbackCutRatio)) return {};
 	const canPrune = over(config.warmPruneRatio) || (cacheCold && total >= config.coldPruneMinTokens);
-	const plan = canPrune ? planToolPrune({ ...view, entries: view.raw, alreadyPruned: view.pruned }) : undefined;
+	const planned = canPrune ? planToolPrune({ ...view, entries: view.raw, alreadyPruned: view.pruned }) : undefined;
+	const plan = planned && planned.totalSavingsTokens > 0 ? planned : undefined;
 	const canSwap = over(config.historianSwapRatio);
 	const tailId = shown[Math.min(findTailStart(shown, config, cal), shown.length - 1)]?.id;
 	const tail = entries.slice(entries.findIndex(({ id }) => id === tailId));
@@ -96,7 +97,9 @@ export function nextStep(view: View, timestamp: number): { cut?: CutRecord | und
 	};
 	const candidate = canSwap ? handoff("swap-handoff") : undefined;
 	const swap = candidate && isAdequate(candidate) ? candidate : undefined;
-	const gate = { visibleTokens: total, prunableSavings: plan?.totalSavingsTokens ?? 0, maxContext, cacheCold, config };
+	// Negative: a prune that frees nothing must not stand in front of a handoff, whatever minimum is configured.
+	const prunableSavings = plan?.totalSavingsTokens ?? -1;
+	const gate = { visibleTokens: total, prunableSavings, maxContext, cacheCold, config };
 	const { action } = policy.decideAction({ ...gate, historianReady: swap !== undefined });
 	const prune = { id: randomUUID(), timestamp, snapshotEntryId: entries.at(-1)?.id ?? "", tokensBefore: total };
 	if (plan && (action === "cold-prune" || action === "warm-prune"))

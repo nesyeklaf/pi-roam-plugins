@@ -24,7 +24,7 @@ import {
 } from "./diagnostics.ts";
 import { estimateTokens } from "./policy.ts";
 import { findProtectedEntryIds } from "./prune.ts";
-import type { FileActivity } from "./read.ts";
+import { collectFileActivity, type FileActivity } from "./read.ts";
 import type { ChapterCard, ContextConfig, HandoffCut, LogEntry, TokenCalibration, WorkStep } from "./types.ts";
 import { PI_CONTEXT_SCHEMA_VERSION, PI_CONTEXT_TOOLS } from "./types.ts";
 
@@ -88,6 +88,8 @@ export interface HistorianRun extends ChunkInput {
 export interface HandoffInput extends Omit<ChunkInput, "protectedTailIds" | "flush"> {
 	readonly notebook?: string;
 	readonly fileLists: Pick<FileActivity, "readFiles" | "modifiedFiles">;
+	/** Resolves relative paths in tool calls. */
+	readonly cwd?: string | undefined;
 }
 
 export type ModelInput = Pick<HistorianRun, "sessionModel" | "availableModels" | "config">;
@@ -531,6 +533,63 @@ function excerpts(entries: readonly LogEntry[], match: (entry: LogEntry) => bool
 		);
 }
 
+const oneLine = (text: string): string => {
+	// Roam puts a self-closing sender tag before what a person typed: it says nothing about the topic.
+	const line = text
+		.replace(/^(\s*<sender\b[^>]*\/>)+/, "")
+		.replace(/\s+/g, " ")
+		.trim();
+	return line.length > 100 ? `${line.slice(0, 100).replace(/[\uD800-\uDBFF]$/, "")}...` : line;
+};
+
+/** More gaps than this are merged, oldest first, so that no range goes unnamed. */
+const MAX_GAPS = 20;
+
+/** What is known about entries that nothing in the handoff summarizes, so the model can tell whether they matter. */
+function gapLabel(
+	entries: readonly LogEntry[],
+	{ from, to }: { from: number; to: number },
+	cards: readonly ChapterCard[],
+	cwd?: string,
+): string {
+	const range = entries.slice(from, to + 1);
+	const user = range.find((entry) => entry.kind === "user" && entry.text.trim());
+	const reply = range.findLast((entry) => entry.kind === "assistant" && entry.text.trim());
+	// Only chapters the handoff leaves out can overlap a gap. Their open steps come first.
+	const steps = chapterSpans(entries, cards)
+		.filter((span) => span.from <= to && span.to >= from)
+		.flatMap((span) => span.card.steps ?? [])
+		.sort((a, b) => Number(a.state === "completed") - Number(b.state === "completed"));
+	const { modifiedFiles, readFiles } = collectFileActivity(range, cwd);
+	const files = [...new Set([...modifiedFiles, ...readFiles])];
+	const known = [
+		steps.length &&
+			`steps ${steps
+				.slice(0, 3)
+				.map((step) => `"${oneLine(step.title)}" (${step.state})`)
+				.join(", ")}`,
+		user && `user "${oneLine(user.text)}"`,
+		reply && `reply "${oneLine(reply.text)}"`,
+		files.length && `files ${files.slice(0, 5).join(", ")}${files.length > 5 ? ` and ${files.length - 5} more` : ""}`,
+	].filter(Boolean);
+	const tools = [...new Set(range.flatMap((entry) => entry.toolName ?? []))];
+	return `${entries[from]?.id} to ${entries[to]?.id}: ${known.join("; ") || `output of ${tools.join(", ")}`}`;
+}
+
+function gapLines(
+	entries: readonly LogEntry[],
+	gaps: readonly { from: number; to: number }[],
+	cards: readonly ChapterCard[],
+	cwd?: string,
+): string[] {
+	const older = gaps.length > MAX_GAPS ? gaps.slice(0, gaps.length - MAX_GAPS + 1) : [];
+	const lines = gaps.slice(older.length).map((gap) => gapLabel(entries, gap, cards, cwd));
+	const [first, last] = [older[0], older.at(-1)];
+	if (!first || !last) return lines;
+	const merged = gapLabel(entries, { from: first.from, to: last.to }, cards, cwd);
+	return [`${merged} (${older.length} older gaps and what lies between them)`, ...lines];
+}
+
 /** Reads only raw entries and stored artifacts, so the same input always gives the same text. */
 export function renderHandoffBlock(input: HandoffInput & { readonly cut: HandoffRange }): string {
 	const {
@@ -540,6 +599,7 @@ export function renderHandoffBlock(input: HandoffInput & { readonly cut: Handoff
 		notebook,
 		config,
 		cal,
+		cwd,
 		fileLists: { readFiles, modifiedFiles },
 	} = input;
 	const archived = entries.slice(0, Math.max(0, indexOfId(entries, cut.firstKeptEntryId)));
@@ -559,12 +619,17 @@ export function renderHandoffBlock(input: HandoffInput & { readonly cut: Handoff
 	const cards = spans.map((span) => span.card);
 	const shownCards = fitBudget(cards.toReversed(), config.chapterBudgetTokens, (card) => card.tokens);
 	const range = (card: ChapterCard) => `${card.fromEntryId} to ${card.toEntryId}`;
-	const gaps = uncoveredRanges(entries, cards, archived.length);
-	const open = findProtectedEntryIds(archived, { tailTokens: 0, tailTurns: 0 }, cal);
+	// A chapter that is left out covers nothing.
+	const gaps = gapLines(entries, uncoveredRanges(entries, shownCards, archived.length), cards, cwd);
+	// Judged on the whole branch: a later success resolves an error also from behind the cut.
+	const unresolved = findProtectedEntryIds(entries, { tailTokens: 0, tailTurns: 0 }, cal, cwd);
+	const errors = archived.filter((entry) => entry.isError && unresolved.has(entry.id));
+	const quoted = errors.filter((entry) => entry.text.trim()).slice(-3);
 	const section = (title: string, lines: string[]) => (lines.length ? [`## ${title}`, ...lines].join("\n") : "");
 	return [
 		`[pi-context handoff] Older entries left this view. ${PI_CONTEXT_TOOLS.SEARCH} finds text in them.`,
 		`${PI_CONTEXT_TOOLS.READ} returns the full text of any entryId below.`,
+		"Where these disagree, the newest user message, here or below, wins over older messages, the notebook and summaries.",
 		section(
 			"User messages, verbatim",
 			users.filter((user) => pinned.includes(user)).map((user) => user.text),
@@ -573,7 +638,6 @@ export function renderHandoffBlock(input: HandoffInput & { readonly cut: Handoff
 		section("Notebook", notebook?.trim() ? [notebook] : []),
 		section("Files modified", listed(modifiedFiles)),
 		section("Files read", listed(readFiles.filter((path) => !modifiedFiles.includes(path)))),
-		section("Chapters not shown, by entryId", cards.filter((card) => !shownCards.includes(card)).map(range)),
 		...cards
 			.filter((card) => shownCards.includes(card))
 			.map((card) => section(`Chapter ${range(card)} (summary by ${card.modelKey}, not verbatim)`, [card.text])),
@@ -583,14 +647,18 @@ export function renderHandoffBlock(input: HandoffInput & { readonly cut: Handoff
 		),
 		section(
 			"Tool errors not seen resolved, excerpts",
-			excerpts(archived, (entry) => entry.kind === "tool-result" && open.has(entry.id), 600),
+			excerpts(quoted, () => true, 600),
 		),
 		section(
-			"Archived without a chapter, by entryId",
+			"Other tool errors not seen resolved, by entryId",
+			listed(errors.filter((entry) => !quoted.includes(entry)).map((entry) => entry.id)),
+		),
+		section(
+			"Archived and not summarized here, by entryId",
 			gaps.length
 				? [
-						...listed(gaps),
-						"Nothing summarizes these. Corrections, decisions or open work in them may be missing above: read them before relying on this handoff.",
+						...gaps,
+						"Decisions, corrections or open work in these ranges may be missing above. Before you act on a topic or file a range may concern, read its entries. If that leaves it unclear, ask the user.",
 					]
 				: [],
 		),
@@ -604,12 +672,14 @@ export function buildHandoffCut(input: HandoffCutInput): HandoffCut | undefined 
 	const { entries, chapters, trigger, tokensBefore, config, cal } = input;
 	const limit = trigger === "swap-handoff" ? coveredEnd(entries, chapters) : entries.length;
 	let end = archiveEnd(entries, input.protectedTailIds, limit);
-	// A user message can sit between a call and its result: keep the call with any result that stays.
-	const callerOf = new Map(entries.flatMap((entry, i) => (entry.toolCalls ?? []).map((c) => [c.toolCallId, i])));
-	for (let i = entries.length - 1; i >= end; i--) {
-		const entry = entries[i];
-		if (entry?.kind === "tool-result") end = Math.min(end, callerOf.get(entry.toolCallId ?? "") ?? end);
-	}
+	// A user message can sit between a call and its result: keep the call with any result that stays. Some providers
+	// reuse call IDs, so the call of a result is the latest one before it.
+	const latest = new Map<string, number>();
+	const callers = entries.map((entry, i) => {
+		for (const call of entry.toolCalls ?? []) latest.set(call.toolCallId, i);
+		return entry.kind === "tool-result" ? latest.get(entry.toolCallId ?? "") : undefined;
+	});
+	for (let i = entries.length - 1; i >= end; i--) end = Math.min(end, callers[i] ?? end);
 	const previousEnd = Math.max(0, indexOfId(entries, input.previousFirstKeptEntryId ?? ""));
 	const [firstKept, snapshotEntryId] = [entries[end], entries.at(-1)?.id];
 	if (!firstKept || !snapshotEntryId || !entries.slice(previousEnd, end).some(isModelEntry)) return undefined;

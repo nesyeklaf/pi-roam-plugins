@@ -199,7 +199,7 @@ const installed = () => {
 	};
 	const version = (name: string) => JSON.parse(read(join(roam, name, "package.json"))!).version as string;
 	const harness = createHash("sha256");
-	for (const f of ["compaction", "generation", "scheduler"])
+	for (const f of ["generation", "compaction", "scheduler"])
 		harness.update(read(join(durable, "harness", `${f}.js`))!);
 	const build = read(join(roam, "..", "..", "build-info.json"));
 	return {

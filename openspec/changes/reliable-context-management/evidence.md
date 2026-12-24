@@ -29,11 +29,13 @@ Fingerprint: `cat generation.js compaction.js scheduler.js | sha256sum` in `pi-d
 
 Waiting for `abortTask` with a context that the abort does not cancel deadlocks the hook. If the abort itself fails, the hook holds the request until the user aborts it. Not proven: a restart while a request is held, and real providers.
 
-## 5.1, 5.5 and 5.6 Historian
+## 3.2 and 4.1 to 4.3 Handoffs
 
-`test/historian.test.ts`, `test/policy.test.ts` and `test/wiring.test.ts`, 23 of 23 with the engine integrated. Without a model list the only model gets one call per run, so one failure starts the two-minute pause.
+`test/safety.test.ts` and `test/handoff.test.ts`, 15 of 15, partly in the real harness, with a working and a failing historian. A chapter left out for size now counts as a gap. A gap names topics, files and the entry range. Known limit: without a historian, open work that only an older assistant message mentions appears only as a gap.
 
-Possible cause of the missing chapters in 0.1.0: it capped the output at 1,800 tokens, which on adaptive Claude models also has to cover thinking, and discarded truncated answers. A test of the real request builder shows the cap. Whether this caused the observed failure is unproven until task 5.9.
+## 5.5 Early start
+
+`test/policy.test.ts`: preparation starts at 190,000 tokens for Claude and 126,000 for GPT. The pruning and replacement thresholds are unchanged.
 
 ## 6.2 to 6.4 History recovery
 

@@ -35,20 +35,24 @@ export function coveredEnd(entries: readonly LogEntry[], chapters: readonly Chap
 	return end;
 }
 
-/** `first to last` entry ids of every run before `end` that no card covers. */
-export function uncoveredRanges(entries: readonly LogEntry[], chapters: readonly ChapterCard[], end: number): string[] {
+/** Every run of entries before `end` that no card covers, as indexes into the entries, both included. */
+export function uncoveredRanges(
+	entries: readonly LogEntry[],
+	chapters: readonly ChapterCard[],
+	end: number,
+): { from: number; to: number }[] {
 	const spans = chapterSpans(entries, chapters);
-	const ranges: [string, string][] = [];
+	const ranges: { from: number; to: number }[] = [];
 	let open = false;
 	for (const [i, entry] of entries.slice(0, end).entries()) {
 		if (!isCoverable(entry)) continue;
 		const last = ranges.at(-1);
 		if (spans.some(({ from, to }) => i >= from && i <= to)) open = false;
-		else if (open && last) last[1] = entry.id;
+		else if (open && last) last.to = i;
 		else {
-			ranges.push([entry.id, entry.id]);
+			ranges.push({ from: i, to: i });
 			open = true;
 		}
 	}
-	return ranges.map(([first, last]) => `${first} to ${last}`);
+	return ranges;
 }
