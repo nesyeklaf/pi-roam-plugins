@@ -61,7 +61,7 @@ The current handoff replaces everything before one entry. It cannot keep an old 
 
 The main model can mark a step as completed or reopened through a tool. The historian also reports the state of the steps in its chapter. A step counts as completed if either says so and neither contradicts it. A later user correction reopens it. Missing, invalid or conflicting state means unfinished. The same rule applies to completed parts of an unfinished task. The active investigation and the protected recent tail always stay in the original.
 
-At 90%, replace all eligible steps with committed chapters in one pass to avoid repeated cache rebuilds. There is no target size. At 95%, oldest uncertain spans become eligible too, with a visible label. If no chapter exists, use the grounded excerpts from decision 4.
+At 90%, replace all eligible steps with committed chapters in one pass to avoid repeated cache rebuilds. There is no target size. At 95%, oldest uncertain spans become eligible too, with a visible label. If no chapter exists, use the grounded excerpts from decision 4. If a session has no step reports at all, skip this release and use the handoff at 95%: every span would be uncertain, so releasing them one by one would only repeat the cache rebuild. Such a session stays unreduced between 90% and 95%. A chapter that covers a finished and an open step replaces only the entries of the finished one.
 
 ### 7. Archive chapters and keep rules visible
 
@@ -76,7 +76,7 @@ Cap positive history page requests at 15,000 characters, preserve line and colum
 ## Risks / Trade-offs
 
 - Estimates can reject a valid input. A verified full count can override a rough estimate. A replay alone cannot prove provider billing or exact tokenization.
-- Roam version labels can hide different summary behavior. Test the development build and the active installation, recording build ID, Durable version and code fingerprint, Node version and summary cap behavior. The review distinguished `npm-1.11.0` from `main-35a7bfff`. Recheck which build is active at acceptance time.
+- Roam version labels can hide different summary behavior. Test the development build and the active installation, recording build ID, Durable version and code fingerprint, Node version and summary cap behavior. The review distinguished `npm-1.11.0` from `main-35a7bfff`. Since 2026-12-24 the active build is `main-d4b13774a159-dismiss-56214fbf091f`. Recheck which build is active at acceptance time.
 - Without a usage total, long sessions can spend much of the provider quota on chapters, and an earlier start prepares chapters that a short session never uses. Show the usage in the Inspector.
 - A wrongly completed step hides details that are still needed. Prefer the original on doubt, cite entry IDs and keep undo per replacement.
 - The model can miss a rule or misread one. Show the list to the user and require a source message.
