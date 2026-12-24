@@ -592,6 +592,21 @@ it("no longer lists a step replacement once its step is reopened", { timeout: 90
 	});
 	await mark("open", range, 2);
 	assert.deepEqual(await listed(), []);
+	// Written because the reopened original did not fit: the pane needs to tell it from a new cut.
+	await write("replacement", {
+		...range,
+		kind: "replacement",
+		trigger: "step-release",
+		reopened: true,
+		id: "cut-3",
+		snapshotEntryId: range.toEntryId,
+		chapterIds: [],
+		tokensBefore: 2,
+		tokensAfter: 2,
+		timestamp: 3,
+	});
+	const { cuts } = await new Engine(() => undefined).report(conv, ctx);
+	assert.equal(cuts.find((c) => c.id === "cut-3")?.reopened, true);
 });
 
 it(

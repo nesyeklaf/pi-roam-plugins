@@ -77,6 +77,8 @@ const messages = contextPlugin.messages({
 		"replaced_step-replace": (from: string, to: string) => `Entries ${from}–${to} replaced by their summary`,
 		"replaced_step-release": (from: string, to: string) =>
 			`Entries ${from}–${to} shortened, not known to be finished`,
+		reopenedKept: (from: string, to: string) =>
+			`Reopened step stays summarized: the original does not fit (entries ${from}–${to})`,
 		archived: "Archived chapters",
 		archivedLine: (id: string, from: string, to: string) => `${id} · entries ${from}–${to}`,
 		rules: "Standing rules",
@@ -193,6 +195,8 @@ const messages = contextPlugin.messages({
 			`Einträge ${from}–${to} durch ihre Zusammenfassung ersetzt`,
 		"replaced_step-release": (from: string, to: string) =>
 			`Einträge ${from}–${to} gekürzt, nicht als abgeschlossen bekannt`,
+		reopenedKept: (from: string, to: string) =>
+			`Wieder geöffneter Schritt bleibt gekürzt: Das Original passt nicht (Einträge ${from}–${to})`,
 		archived: "Archivierte Kapitel",
 		archivedLine: (id: string, from: string, to: string) => `${id} · Einträge ${from}–${to}`,
 		rules: "Feste Regeln",
@@ -597,11 +601,17 @@ function Report({ api, conversation }: { api: Access<typeof Inspector, "configur
 						{data.cuts.toReversed().map((c) => (
 							<div key={c.id}>
 								<span title={c.id}>
-									{(c.trigger === "step-replace" || c.trigger === "step-release") && c.from && c.to
-										? t(`replaced_${c.trigger}`, c.from, c.to)
-										: t(`cut_${c.trigger as CutRecord["trigger"]}`)}
-									<br />
-									{n(c.before)} → {n(c.after)}
+									{c.reopened && c.from && c.to ? (
+										t("reopenedKept", c.from, c.to)
+									) : (
+										<>
+											{(c.trigger === "step-replace" || c.trigger === "step-release") && c.from && c.to
+												? t(`replaced_${c.trigger}`, c.from, c.to)
+												: t(`cut_${c.trigger as CutRecord["trigger"]}`)}
+											<br />
+											{n(c.before)} → {n(c.after)}
+										</>
+									)}
 								</span>
 								{c.undone ? (
 									<small>{t("restored")}</small>

@@ -638,7 +638,7 @@ export class Engine {
 					after: c.tokensAfter,
 					trigger: c.trigger,
 					undone: view.undone.has(c.id),
-					...(c.kind === "replacement" && { from: c.fromEntryId, to: c.toEntryId }),
+					...(c.kind === "replacement" && { from: c.fromEntryId, to: c.toEntryId, reopened: c.reopened }),
 				})),
 			running: !!state.historian.inFlight,
 			warning: this.settings.warning || state.warning,

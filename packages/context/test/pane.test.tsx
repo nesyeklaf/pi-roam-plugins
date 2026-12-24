@@ -312,7 +312,11 @@ it("shows what a step replacement and the archive hid, and undoes the replacemen
 		ratio: 0.28,
 		hidden: 0,
 		ids: [],
-		cuts: [cut("r1", "step-replace", "3", "9"), cut("r2", "step-release", "12", "14")],
+		cuts: [
+			cut("r1", "step-replace", "3", "9"),
+			cut("r2", "step-release", "12", "14"),
+			{ ...cut("r3", "step-release", "20", "22"), reopened: true, before: 300, after: 300 },
+		],
 		archived: [{ id: "ch-1", from: "1", to: "2" }],
 		chapters: 1,
 		bytes: 0,
@@ -332,10 +336,13 @@ it("shows what a step replacement and the archive hid, and undoes the replacemen
 		page.render(<Pane session={session} conversation={ids.conversation("1")} />);
 		await page.screen.findByText(/Entries 3–9 replaced by their summary/);
 		await page.screen.findByText(/Entries 12–14 shortened, not known to be finished/);
+		await page.screen.findByText(/Reopened step stays summarized: the original does not fit \(entries 20–22\)/);
+		// It hid nothing new, so it shows no token numbers.
+		assert.doesNotMatch(document.body.textContent ?? "", /300|Entries 20–22 shortened/);
 		await page.user.click(page.screen.getByText("Archived chapters (1)"));
 		assert.ok(page.screen.getByText("ch-1 · entries 1–2"));
-		// Newest first: the second button is the older replacement.
-		await page.user.click(page.screen.getAllByRole("button", { name: "Undo" })[1]!);
+		// Newest first: the third button is the oldest replacement.
+		await page.user.click(page.screen.getAllByRole("button", { name: "Undo" })[2]!);
 		await page.screen.findByRole("button", { name: "Refresh" });
 		assert.deepEqual(undone, ["r1"]);
 		assert.deepEqual(page.errors, []);

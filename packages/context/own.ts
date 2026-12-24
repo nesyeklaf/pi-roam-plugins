@@ -37,6 +37,8 @@ export type Status = {
 		undone: boolean;
 		from?: string | undefined;
 		to?: string | undefined;
+		/** A reopened step whose original did not fit: it hides nothing that was not hidden before. */
+		reopened?: true | undefined;
 	}[];
 	/** Chapters that requests only name in the index, with the entries they cover. */
 	archived?: { id: string; from: string; to: string }[] | undefined;
