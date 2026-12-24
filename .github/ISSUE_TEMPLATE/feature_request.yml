@@ -1,0 +1,39 @@
+name: Feature request
+description: Describe a workflow the plugins do not support today.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This issue is public. Use a made-up example. Do not share real prompts, paths or session links.
+        Report vulnerabilities through the [security policy](https://github.com/nesyeklaf/pi-roam-plugins/blob/main/SECURITY.md).
+  - type: dropdown
+    id: plugin
+    attributes:
+      label: Plugin or area
+      options:
+        - Fork from here
+        - Edit Message
+        - Copy session link
+        - Repository or packaging
+        - New plugin
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Current workflow
+      description: What are you trying to do? Where do you get stuck?
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Desired behavior
+      description: Give one example. In a shared session, what should other participants see or be able to do?
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives
+      description: What have you tried, and what is missing?

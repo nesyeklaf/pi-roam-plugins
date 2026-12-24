@@ -1,0 +1,47 @@
+{
+	"name": "@nesyeklaf/pi-roam-edit-message",
+	"version": "0.3.0",
+	"description": "Edit your prompt without changing the conversation until you send.",
+	"license": "MIT",
+	"type": "module",
+	"keywords": [
+		"pi-roam",
+		"pi-roam-plugin",
+		"edit-message"
+	],
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/nesyeklaf/pi-roam-plugins.git",
+		"directory": "packages/edit-message"
+	},
+	"homepage": "https://github.com/nesyeklaf/pi-roam-plugins/tree/main/packages/edit-message#readme",
+	"bugs": {
+		"url": "https://github.com/nesyeklaf/pi-roam-plugins/issues"
+	},
+	"publishConfig": {
+		"access": "public"
+	},
+	"files": [
+		"plugin.json",
+		"*.ts",
+		"*.tsx",
+		"*.css",
+		"assets/screenshot.png",
+		"CHANGELOG.md",
+		"LICENSE",
+		"README.md"
+	],
+	"engines": {
+		"node": ">=26.15.1"
+	},
+	"peerDependencies": {
+		"@earendil-works/pi-roam": "^1.11.0"
+	},
+	"scripts": {
+		"check": "biome ci . && tsc -p . && pi-roam plugin check .",
+		"test": "node --import @earendil-works/pi-roam/v1/testing/register --test --test-concurrency=1 --test-timeout=90000 \"test/*.test.ts\""
+	},
+	"devDependencies": {
+		"@earendil-works/pi-roam": "1.11.0"
+	}
+}
