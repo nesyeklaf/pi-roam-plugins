@@ -1,0 +1,26 @@
+.diffs { display: grid; gap: 8px; min-width: 0; }
+.diff, .json { border: 1px solid var(--dsl-g-border-surface); border-radius: 8px; overflow: hidden; background: var(--dsl-g-surface); min-width: 0; }
+.diffHead, .jsonHead { display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-bottom: 1px solid var(--dsl-g-border); color: var(--dsw-alias-label-secondary); font-size: 12.5px; }
+.jsonHead { justify-content: space-between; }
+.diffPath { flex: 1; min-width: 0; overflow-wrap: anywhere; font-family: var(--dsl-g-font-mono); }
+.diffAdded { color: var(--dsw-alias-state-success-label, var(--dsw-alias-state-success-primary)); }
+.diffRemoved { color: var(--dsw-alias-state-error-primary); }
+.diffBody { overflow-x: auto; }
+.diffLines { width: max-content; min-width: 100%; padding-block: 6px; font: 12px/1.6 var(--dsl-g-font-mono); }
+.diffLine { display: flex; white-space: pre; padding-inline-end: 12px; }
+.diffLine[data-diff="add"] { background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 14%, transparent); }
+.diffLine[data-diff="del"] { background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 14%, transparent); }
+.diffNumber { min-width: 4ch; padding-inline: 8px; text-align: end; color: var(--dsw-alias-label-tertiary); user-select: none; }
+.diffSign { width: 2ch; }
+.diffGap { padding-inline: 12px; color: var(--dsw-alias-label-tertiary); user-select: none; }
+.diffMore, .jsonCopy { border: 0; background: none; color: var(--dsl-g-link, var(--dsl-g-accent)); font: inherit; font-size: 12.5px; cursor: pointer; padding: 4px 8px; }
+.diffMore { width: 100%; border-top: 1px solid var(--dsl-g-border); }
+.jsonBody { overflow-x: auto; padding: 8px 12px; font: 12px/1.65 var(--dsl-g-font-mono); }
+.jsonRow { white-space: pre-wrap; overflow-wrap: anywhere; padding-inline-start: 14px; }
+.jsonChildren { padding-inline-start: 14px; }
+.jsonToggle { border: 0; background: none; padding: 0; color: inherit; font: inherit; cursor: pointer; text-align: start; }
+.jsonMark { display: inline-block; width: 14px; color: var(--dsw-alias-label-tertiary); }
+.jsonKey { color: var(--dsw-alias-label-secondary); }
+.json [data-json="string"] { color: var(--dsw-alias-state-success-label, var(--dsw-alias-state-success-primary)); }
+.json [data-json="number"], .json [data-json="boolean"] { color: var(--dsl-g-accent); }
+.json [data-json="null"] { color: var(--dsw-alias-label-tertiary); }

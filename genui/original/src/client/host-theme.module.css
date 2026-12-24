@@ -1,0 +1,57 @@
+/*
+ * Pi Roam: the tokens the blocks read (`--dsw-*`), from Elanor's semantic ones, so a block follows Pi's theme, light and
+ * dark. A single root class: every block, its panel and its dialogs render inside it.
+ */
+.root {
+  --dsw-alias-bg-base: var(--semantic-color-background-canvas);
+  --dsw-alias-bg-layer-1: var(--semantic-color-background-canvas);
+  --dsw-alias-bg-layer-2: var(--semantic-color-background-canvas);
+  --dsw-alias-bg-layer-3: var(--semantic-color-background-surface);
+  --dsw-alias-border-l1: var(--semantic-color-border-edge);
+  --dsw-alias-border-l2: var(--semantic-color-border-secondary);
+  --dsw-alias-fill-hover: var(--semantic-color-background-fill-ghost-neutral-hover);
+  --dsw-alias-label-primary: var(--semantic-color-text-primary);
+  --dsw-alias-label-secondary: var(--semantic-color-text-secondary);
+  --dsw-alias-label-tertiary: var(--semantic-color-text-secondary);
+  --dsw-alias-label-caption: var(--semantic-color-text-secondary);
+  --dsw-alias-markdown-code-block: var(--semantic-color-background-surface);
+  --dsw-alias-markdown-hr: var(--semantic-color-border-secondary);
+  --dsw-alias-state-business-primary: var(--semantic-color-text-information);
+  --dsw-alias-state-business-tertiary: var(--semantic-color-background-fill-secondary-information);
+  --dsw-alias-state-success-primary: var(--semantic-color-text-positive);
+  --dsw-alias-state-success-secondary: var(--semantic-color-border-positive);
+  --dsw-alias-state-success-tertiary: var(--semantic-color-background-fill-secondary-positive);
+  --dsw-alias-state-warn-label: var(--semantic-color-text-warning);
+  --dsw-alias-state-warn-primary: var(--semantic-color-text-warning);
+  --dsw-alias-state-warn-secondary: var(--semantic-color-border-warning);
+  --dsw-alias-state-warn-tertiary: var(--semantic-color-background-fill-secondary-warning);
+  --dsw-alias-state-error-primary: var(--semantic-color-text-negative);
+  --dsw-alias-state-error-secondary: var(--semantic-color-border-negative);
+  --dsw-static-deepseek-300: var(--semantic-color-background-fill-data-viz-600);
+  --dsw-static-deepseek-400: var(--semantic-color-background-fill-data-viz-100);
+  --dsw-static-deepseek-450: var(--semantic-color-background-fill-data-viz-700);
+  --dsw-static-blue-450: var(--semantic-color-background-fill-data-viz-400);
+  --dsw-static-green-400: var(--semantic-color-background-fill-data-viz-500);
+  --dsw-static-green-500: var(--semantic-color-text-positive);
+  --dsw-static-amber-400: var(--semantic-color-background-fill-data-viz-200);
+  --dsw-static-amber-500: var(--semantic-color-text-warning);
+  --dsw-static-red-400: var(--semantic-color-background-fill-data-viz-300);
+  --dsw-static-neutral-bluish-00: var(--primitive-color-white);
+  --dsw-static-neutral-bluish-400: var(--semantic-color-background-fill-data-viz-900);
+  --ds-font-family-code: var(--semantic-font-family-code, ui-monospace, monospace);
+  --genui-primary-fill: var(--semantic-color-background-fill-primary);
+  --genui-primary-text: var(--semantic-color-text-on-primary-fill);
+  color: var(--semantic-color-text-primary);
+  font-family: var(--semantic-font-family-ui);
+  min-width: 0;
+  /* Pi's page lets nothing be selected but what says so. */
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+/*
+ * An answer's Markdown styles every list in it, those of our blocks too: indented items, space between what an item
+ * holds. The blocks bring their own; without weight here, any rule of theirs wins.
+ */
+:where(.root) :where(li) { margin-inline-start: 0; }
+:where(.root) :where(li, blockquote) > :where(*) { margin-block-start: 0; }

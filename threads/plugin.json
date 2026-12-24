@@ -1,0 +1,7 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "dbachelder.threads",
+	"version": "0.6.0",
+	"title": "Threads (Alex)",
+	"description": "Group sessions and dismiss individual requests without replying on compatible Pi Roam builds."
+}
