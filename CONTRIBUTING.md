@@ -61,6 +61,6 @@ Preserve copyright and license notices for adapted code. Contributions use the r
 
 ## Record the README demos
 
-Install FFmpeg and set the two browser variables above. Run `npm run demos` from the repository root. The script opens a disposable Pi in Chromium, uses a test model and an isolated clipboard, and records the three interactions in `scripts/demos.mjs`. It never runs during tests or CI.
+Install FFmpeg and set the two browser variables above. Run `npm run demos` from the repository root. The script opens a disposable Pi in Chromium, uses a test model and an isolated clipboard, and records the interactions in `scripts/demos.mjs`. It never runs during tests or CI.
 
 Inspect each GIF before committing. Keep it under 2 MiB. Check the first and last frames for clipped controls and every frame for personal information. Keep the old PNGs in the repository so the links in earlier npm releases still work. New packages include only the GIF.

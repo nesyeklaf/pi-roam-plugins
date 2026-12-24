@@ -1,0 +1,8 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "roamkit.model-picker",
+	"version": "0.1.0",
+	"title": "Model Picker",
+	"description": "Choose model, reasoning, speed, delegation and tool permission in one panel, with saved setups.",
+	"requires": ["pi.harness", "pi.preferences", "pi.providers", "pi.sessions", "pi.things"]
+}

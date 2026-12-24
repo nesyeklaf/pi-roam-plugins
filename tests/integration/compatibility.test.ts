@@ -21,7 +21,13 @@ it("edits a prompt, forks its revision and copies the original session link", { 
 		{
 			leaveOut: ["ssh"],
 			idleMs: 120_000,
-			plugins: [`${packages}/edit-message`, `${packages}/fork`, `${packages}/session-link`, TEST_MODEL_PROVIDER],
+			plugins: [
+				`${packages}/edit-message`,
+				`${packages}/fork`,
+				`${packages}/session-link`,
+				`${packages}/model-picker`,
+				TEST_MODEL_PROVIDER,
+			],
 			as: owner,
 			viewport: DESKTOP,
 		},
@@ -102,6 +108,8 @@ it("edits a prompt, forks its revision and copies the original session link", { 
 		await browser.wait("window.copied");
 		assert.equal(await browser.evaluate("window.copied"), `${page.origin}/at/w/${original}?app=pi.coding.app`);
 		assert.equal(await browser.evaluate(`${active}.dataset.codingRow`), fork);
+		await browser.click("[data-main-foot] [data-providers-model-trigger]");
+		await browser.wait("document.querySelector('[data-model-picker] [data-model=faux-1]')");
 		assert.deepEqual(browser.errors, []);
 		assert.deepEqual(server.errors, []);
 	} finally {
