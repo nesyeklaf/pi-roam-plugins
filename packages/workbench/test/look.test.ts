@@ -186,6 +186,44 @@ it("draws the working ring and a square checkbox in every theme", options, async
 	}
 });
 
+it("keeps selected parts readable, and tabs edged for more contrast", options, async () => {
+	const ctx = withAbortSignal(AbortSignal.timeout(80_000), BACKGROUND_CONTEXT);
+	const { browser, show, close } = await workbench([WORKBENCH], ctx);
+	const edge = `getComputedStyle(document.querySelector("[data-pane-tab][data-active]"), "::before").borderTopWidth`;
+	try {
+		await show();
+		const greys = await browser.evaluate(`(() => {
+			const read = (element) => getComputedStyle(element).getPropertyValue("--semantic-color-text-secondary");
+			const made = document.body.appendChild(document.createElement("div"));
+			made.innerHTML = '<p data-current></p><section><button data-coding-inbox-row aria-current="true"></button></section>';
+			const greys = {
+				tab: read(document.querySelector("[data-pane-tab][data-active]")),
+				row: read(document.querySelector("[data-coding-sidebar] li:has([aria-current=page])")),
+				prompt: read(document.querySelector("[data-transcript-user]")),
+				current: read(made.querySelector("p")),
+				inbox: read(made.querySelector("section")),
+				plain: read(made),
+			};
+			made.remove();
+			return greys;
+		})()`);
+		const strong = "#c4c6cc";
+		assert.deepEqual(greys, {
+			tab: strong,
+			row: strong,
+			prompt: strong,
+			current: strong,
+			inbox: strong,
+			plain: "#9a9ca3",
+		});
+		assert.equal(await browser.evaluate(edge), "0px");
+		await browser.call("Emulation.setEmulatedMedia", { features: [{ name: "prefers-contrast", value: "more" }] });
+		assert.equal(await browser.evaluate(edge), "1px");
+	} finally {
+		await close(BACKGROUND_CONTEXT);
+	}
+});
+
 it("follows light, dark and system, and lets Themes win", options, async () => {
 	const ctx = withAbortSignal(AbortSignal.timeout(80_000), BACKGROUND_CONTEXT);
 	const { browser, show, close } = await workbench([WORKBENCH], ctx);
@@ -218,6 +256,27 @@ it("follows light, dark and system, and lets Themes win", options, async () => {
 			return names.length > 100 ? lost : ["too few tokens read: " + names.length];
 		})()`);
 		assert.deepEqual(lost, []);
+
+		// Nor may a part of the page set a colour of Workbench's own: all it reads are the palette's.
+		const own = await browser.evaluate(`(() => {
+			const root = document.documentElement;
+			const names = [...getComputedStyle(root)].filter((name) => name.startsWith("--semantic-color-"));
+			root.dataset.piTheme = "nord";
+			for (const name of names) root.style.setProperty(name, "rgb(1, 2, 3)");
+			const made = [["role", "dialog"], ["role", "menu"], ["data-current", ""], ["data-popup-open", ""]].map(([name, value]) => {
+				const element = document.body.appendChild(document.createElement("div"));
+				element.setAttribute(name, value);
+				return element;
+			});
+			const own = [document.querySelector("[data-pane-body]"), document.querySelector("[data-pane-tab][data-active]"), ...made]
+				.flatMap((element) => names.map((name) => [name, getComputedStyle(element).getPropertyValue(name)]))
+				.filter(([, value]) => value !== "rgb(1, 2, 3)");
+			for (const element of made) element.remove();
+			root.removeAttribute("style");
+			delete root.dataset.piTheme;
+			return own;
+		})()`);
+		assert.deepEqual(own, []);
 
 		// What the Themes plugin does to the page for a palette, then for an accent tint of its Default palette.
 		await root(`root.dataset.piTheme = "nord";

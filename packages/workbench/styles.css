@@ -82,6 +82,18 @@
 	border-radius: var(--semantic-dimension-radius-large);
 }
 
+/* The end of a file's card, its diff or its header while closed, keeps to the card's round corners. */
+[data-vcs-file] > header:last-child,
+[data-vcs-file] [data-vcs-diff]:last-child {
+	border-end-end-radius: calc(var(--semantic-dimension-radius-medium) - 1px);
+	border-end-start-radius: calc(var(--semantic-dimension-radius-medium) - 1px);
+}
+
+/* An icon's tile of 28px: a card's radius would make it a circle. */
+[data-coding-inbox-icon] {
+	--semantic-dimension-radius-medium: 0.5rem;
+}
+
 /* Panes: rounded cards on the window. */
 [data-pane-layout][data-pane-layout] {
 	background: var(--workbench-gap);
@@ -140,6 +152,14 @@
 [data-pane-tabs] [data-pane-tab][data-pane-tab][data-active]::before,
 [data-coding-strip] [data-coding-chip][data-coding-chip][data-active]::before {
 	background: var(--semantic-color-background-fill-secondary-active);
+}
+
+/* For a person who asks for more contrast, every tab has an edge, as in the host's look. */
+@media (prefers-contrast: more) {
+	[data-pane-tabs] [data-pane-tab][data-pane-tab]::before,
+	[data-coding-strip] [data-coding-chip][data-coding-chip]::before {
+		border: 1px solid var(--semantic-color-border-primary);
+	}
 }
 
 /* Secondary text is too faint on a selected fill and on a message's, so there it takes the stronger grey. */
