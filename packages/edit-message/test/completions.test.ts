@@ -98,7 +98,7 @@ it(
 			await browser.evaluate(`window.getSelection().selectAllChildren(document.querySelector('${draft}'))`);
 			await browser.call("Input.insertText", { text: "Unsent draft" });
 			await browser.wait(`document.querySelector('${draft}').textContent==='Unsent draft'`);
-			await browser.click("[data-edit-message]");
+			await browser.click("[data-edit-message]:not([data-disabled])");
 			await browser.wait(`${field}?.textContent === '${question}' && document.activeElement===${field}`);
 			assert.equal(
 				await browser.evaluate(

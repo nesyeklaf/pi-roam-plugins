@@ -46,10 +46,10 @@ function Buttons({ session, conversation }: { session: SessionId; conversation: 
 	const { t } = useMessages(messages);
 	const action = useAction();
 	const agent = useSessionAgent(session, ["main", "conversations"]);
-	const ready =
-		agent.kind === "ready" &&
-		agent.held.data.main === conversation &&
-		!agent.held.data.conversations.rows.some((row) => row.run.kind === "busy");
+	const ready = agent.kind === "ready" && agent.held.data.main === conversation;
+	// The buttons stay in sight while an agent works: gone, they read as missing.
+	const busy = ready && agent.held.data.conversations.rows.some((row) => row.run.kind === "busy");
+	const label = t(busy ? "busy" : "fork");
 
 	useLayoutEffect(() => {
 		const scope = marker.current?.closest<HTMLElement>("[data-attach-drop]");
@@ -93,7 +93,9 @@ function Buttons({ session, conversation }: { session: SessionId; conversation: 
 										data-fork-entry={entry}
 										className={styles.button}
 										aria-label={t("fork")}
-										disabled={action.pending}
+										aria-description={busy ? label : undefined}
+										disabled={busy || action.pending}
+										focusableWhenDisabled
 										onClick={() => void branch(entry)}
 									>
 										<CallSplitIcon />
@@ -102,7 +104,7 @@ function Buttons({ session, conversation }: { session: SessionId; conversation: 
 							/>
 							<Tooltip.Portal>
 								<Tooltip.Positioner>
-									<Tooltip.Popup>{t("fork")}</Tooltip.Popup>
+									<Tooltip.Popup>{label}</Tooltip.Popup>
 								</Tooltip.Positioner>
 							</Tooltip.Portal>
 						</Tooltip.Root>,

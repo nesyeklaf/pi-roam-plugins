@@ -18,11 +18,9 @@ function Pencils({ session, conversation }: Source) {
 	const agent = useSessionAgent(session, ["main", "conversations"]);
 	const configure = agent.kind === "ready" ? agent.held.can.configure : undefined;
 	const ready =
-		agent.kind === "ready" &&
-		agent.held.data.main === conversation &&
-		!!configure &&
-		!!agent.held.can.send &&
-		!agent.held.data.conversations.rows.some((row) => row.run.kind === "busy");
+		agent.kind === "ready" && agent.held.data.main === conversation && !!configure && !!agent.held.can.send;
+	// The pencils stay in sight while an agent works: gone, they read as missing.
+	const busy = ready && agent.held.data.conversations.rows.some((row) => row.run.kind === "busy");
 	const host = useHost();
 	const { t } = useMessages(messages);
 	const opening = useAction(configure);
@@ -126,9 +124,10 @@ function Pencils({ session, conversation }: Source) {
 							<IconButton
 								data-edit-message={entry}
 								hierarchy="tertiary"
-								title={t("title")}
+								title={t(busy ? "busy" : "title")}
 								aria-label={t("title")}
-								disabled={opening.pending || !!editing}
+								disabled={busy || opening.pending || !!editing}
+								focusableWhenDisabled
 								onClick={() => void preview(entry)}
 							>
 								<EditIcon />

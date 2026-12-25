@@ -69,7 +69,7 @@ async function setup(t: TestContext) {
 		await page.open("/?app=pi.coding.app");
 		await browser.click(row);
 		await browser.wait(
-			`${transcript}?.innerText.includes('First answer') && document.querySelector('[data-edit-message]')`,
+			`${transcript}?.innerText.includes('First answer') && document.querySelector('[data-edit-message]:not([data-disabled])')`,
 		);
 	}
 	return { browser, open, post };
@@ -77,7 +77,7 @@ async function setup(t: TestContext) {
 
 // Stop the page at one outgoing request, not at an arbitrary delay. Preserve WebSocket ordering until released.
 async function pauseSend(browser: Browser, marker: string) {
-	await browser.click("[data-edit-message]");
+	await browser.click("[data-edit-message]:not([data-disabled])");
 	await browser.wait(`${field}?.textContent === 'Original' && document.activeElement === ${field}`);
 	await browser.call("Input.insertText", { text: " revised text" });
 	await browser.wait(`Object.values(localStorage).some(value => value.includes('revised text'))`);

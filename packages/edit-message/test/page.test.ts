@@ -84,7 +84,7 @@ it(
 			const editor = 'document.querySelector("[data-message-editor] [data-message]")';
 			const branch = `${transcript}?.dataset.transcript`;
 			async function edit(index: number, original: string) {
-				const pencil = `document.querySelectorAll('[data-edit-message]')[${index}]`;
+				const pencil = `document.querySelectorAll('[data-edit-message]:not([data-disabled])')[${index}]`;
 				await browser.wait(pencil);
 				const id = await browser.evaluate<string>(`${pencil}.dataset.editMessage`);
 				const selector = `[data-edit-message="${id}"]`;
@@ -216,17 +216,18 @@ it(
 			const transcript = 'document.querySelector("[data-transcript]")';
 			const editPanel = 'document.querySelector("[data-message-editor]")';
 			await browser.wait(`${transcript}?.innerText.includes('Hello')`);
-			await browser.click("[data-edit-message]");
+			await browser.click("[data-edit-message]:not([data-disabled])");
 			await browser.wait(`${editPanel}?.querySelector('[data-chip-kind=mention]')`);
 			await send(["Another user turn"]);
 			await browser.wait(
-				`${transcript}?.innerText.includes('New reply') && document.querySelector('[data-edit-message]')`,
+				// The open editor disables the pencils too: their title tells an idle session from a busy one.
+				`${transcript}?.innerText.includes('New reply') && document.querySelector('[data-edit-message][title="Edit message"]')`,
 			);
 			await browser.click("[data-message-editor] [data-composer-send]");
 			await browser.wait(`${editPanel}?.querySelector('[data-notice=negative]')`);
 			assert.equal(await browser.evaluate(`${transcript}.dataset.transcript`), ROOT_MAIN);
 			await browser.click("[data-edit-abort]");
-			await browser.click("[data-edit-message]");
+			await browser.click("[data-edit-message]:not([data-disabled])");
 			await browser.wait(`${editPanel}?.querySelector('[data-chip-kind=mention]')`);
 			assert.equal(await browser.evaluate(`!!${editPanel}?.querySelector('[data-notice=negative]')`), false);
 			await browser.call("Input.insertText", { text: " again" });

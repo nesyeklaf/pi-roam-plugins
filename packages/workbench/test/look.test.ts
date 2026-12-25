@@ -21,7 +21,6 @@ const DARK = {
 	card: "rgb(38, 39, 44)",
 	text: "rgb(236, 237, 239)",
 };
-const LIGHT = { window: "rgb(233, 234, 238)", pane: "rgb(251, 251, 252)" };
 const options = { skip: BROWSER_SKIP, timeout: 85_000 };
 
 /** A page on a session with one prompt and its answer. */
@@ -39,7 +38,11 @@ async function workbench(plugins: readonly string[], ctx: Context, phone = false
 	);
 	const { server, as: by } = page;
 	const workspace = await server.host.root(async (r) => (await r.get(Things, {})).pi({}, r), ctx);
-	const provider = await testModelProvider(server, { by, workspace, script: ["Done. `npm test` passes."] }, ctx);
+	const provider = await testModelProvider(
+		server,
+		{ by, workspace, script: ["## Result\n\nDone. `npm test` passes."] },
+		ctx,
+	);
 	const session = await server.host.root(async (root) => {
 		const made = await makeWorkspace(
 			await root.get(Things, {}),
@@ -72,6 +75,7 @@ const LOOK = `(() => {
 		return element && Object.fromEntries(names.map((name) => [name, getComputedStyle(element)[name]]));
 	};
 	return {
+		scheme: root.colorScheme,
 		tokens: Object.fromEntries([...root].filter((name) => name.startsWith("--semantic-")).map((name) => [name, root.getPropertyValue(name)])),
 		window: of("[data-frame]", "backgroundColor", "color"),
 		sidebar: of("[data-coding-sidebar]", "backgroundColor", "borderInlineEndColor"),
@@ -87,6 +91,7 @@ type Look = Record<
 	"window" | "sidebar" | "tabs" | "pane" | "card" | "control" | "answer" | "code",
 	Record<string, string> | null
 > & {
+	scheme: string;
 	tokens: Record<string, string>;
 };
 
@@ -122,6 +127,76 @@ it("draws the design's values, from this server alone", options, async () => {
 		assert.equal(look.card?.borderRadius, "12px");
 		const draft = "getComputedStyle(document.querySelector('[data-main-foot] [data-message]')).fontSize";
 		assert.equal(await browser.evaluate(draft), "15px");
+
+		const style = (selector: string, pseudo: string, ...names: string[]) =>
+			browser.evaluate(`(() => {
+				const style = getComputedStyle(document.querySelector(${JSON.stringify(selector)}), ${JSON.stringify(pseudo)});
+				return ${JSON.stringify(names)}.map((name) => style[name]);
+			})()`);
+		assert.deepEqual(
+			await style(
+				"[data-transcript-user] > :first-child",
+				"",
+				"backgroundColor",
+				"borderRadius",
+				"fontSize",
+				"color",
+			),
+			[DARK.card, "12px", "15px", DARK.text],
+		);
+		assert.equal(look.answer?.color, "rgb(196, 198, 204)");
+		assert.deepEqual(await style("[data-transcript-markdown] :is(h1, h2, h3, h4, h5, h6)", "", "color"), [DARK.text]);
+		assert.deepEqual(await style("[data-pane-tab][data-active]", "::before", "backgroundColor"), [DARK.pane]);
+		assert.deepEqual(await style("[data-pane-tab][data-active] [role=tab]", "", "fontWeight"), ["600"]);
+		assert.deepEqual(await style('[data-coding-row][aria-current="page"]', "", "fontWeight"), ["600"]);
+		const row = `(() => {
+			for (let e = document.querySelector('[data-coding-row][aria-current="page"]'); e; e = e.parentElement)
+				for (const pseudo of [null, "::before"]) {
+					const { backgroundColor } = getComputedStyle(e, pseudo);
+					if (!/, 0\\)$|\\/ 0\\)$/.test(backgroundColor)) return backgroundColor;
+				}
+		})()`;
+		assert.equal(await browser.evaluate(row), "rgb(42, 43, 49)");
+		const send = "[data-main-foot] [data-composer-send]";
+		assert.deepEqual(await style(send, "", "backgroundColor", "opacity"), ["rgb(48, 49, 55)", "1"]);
+		// The box turns the tile's grey under the pointer, so the tile has to change with it.
+		const field = await browser.box("[data-main-foot] [data-composer-field]");
+		await browser.call("Input.dispatchMouseEvent", { type: "mouseMoved", x: field.x + 40, y: field.y + 20 });
+		await browser.wait(`getComputedStyle(document.querySelector("${send}")).backgroundColor === "rgb(58, 60, 67)"`);
+		const [box] = (await style("[data-main-foot] [data-composer-field]", "", "backgroundColor")) as string[];
+		assert.notEqual(box, "rgb(58, 60, 67)");
+		await browser.call("Input.dispatchMouseEvent", { type: "mouseMoved", x: 720, y: 5 });
+
+		// Parts this answer doesn't have, and Stop, which only a working agent shows.
+		const parts = await browser.evaluate(`(() => {
+			const color = (element) => getComputedStyle(element).color;
+			const prose = document.querySelector("[data-transcript-markdown] p").parentElement;
+			const made = prose.appendChild(document.createElement("div"));
+			made.innerHTML = '<strong>a</strong><a><strong>b</strong></a><table><th>c</th></table>';
+			// The page's policy drops a style attribute in markup.
+			made.querySelector("a").style.color = "rgb(1, 2, 3)";
+			const stop = document.body.appendChild(document.createElement("button"));
+			stop.dataset.composerStop = "";
+			const [strong, linked] = made.querySelectorAll("strong");
+			const colors = {
+				strong: color(strong),
+				linked: color(linked),
+				head: color(made.querySelector("th")),
+				stop: [getComputedStyle(stop).backgroundColor, color(stop)],
+			};
+			made.remove();
+			stop.remove();
+			return colors;
+		})()`);
+		assert.deepEqual(parts, {
+			strong: DARK.text,
+			linked: "rgb(1, 2, 3)",
+			head: DARK.text,
+			stop: [DARK.text, DARK.pane],
+		});
+		await browser.type("[data-main-foot] [data-message]", "Next");
+		await browser.wait(`!document.querySelector("${send}").disabled`);
+		assert.deepEqual(await style(send, "", "backgroundColor", "color"), [DARK.text, DARK.pane]);
 
 		await browser.wait(`["IBM Plex Sans", "IBM Plex Mono"].every((family) =>
 			[...document.fonts].some((font) => font.family.includes(family) && font.status === "loaded"))`);
@@ -169,13 +244,12 @@ it("draws the working ring and a square checkbox in every theme", options, async
 				await browser.colorScheme(system);
 				const set = choice === "system" ? "delete root.colorScheme" : `root.colorScheme = "${choice}"`;
 				await browser.evaluate(`(() => { const root = document.documentElement.dataset; ${set}; })()`);
-				const dark = (choice === "system" ? system : choice) === "dark";
 				assert.deepEqual(
 					await browser.evaluate(ring),
 					{
 						backgroundImage: "none",
 						borderRadius: "50%",
-						borderRightColor: dark ? "rgb(57, 197, 176)" : "rgb(10, 106, 95)",
+						borderRightColor: "rgb(57, 197, 176)",
 					},
 					`${choice} on a ${system} device`,
 				);
@@ -197,8 +271,6 @@ it("keeps selected parts readable, and tabs edged for more contrast", options, a
 			const made = document.body.appendChild(document.createElement("div"));
 			made.innerHTML = '<p data-current></p><section><button data-coding-inbox-row aria-current="true"></button></section>';
 			const greys = {
-				tab: read(document.querySelector("[data-pane-tab][data-active]")),
-				row: read(document.querySelector("[data-coding-sidebar] li:has([aria-current=page])")),
 				prompt: read(document.querySelector("[data-transcript-user]")),
 				current: read(made.querySelector("p")),
 				inbox: read(made.querySelector("section")),
@@ -209,8 +281,6 @@ it("keeps selected parts readable, and tabs edged for more contrast", options, a
 		})()`);
 		const strong = "#c4c6cc";
 		assert.deepEqual(greys, {
-			tab: strong,
-			row: strong,
 			prompt: strong,
 			current: strong,
 			inbox: strong,
@@ -224,7 +294,7 @@ it("keeps selected parts readable, and tabs edged for more contrast", options, a
 	}
 });
 
-it("follows light, dark and system, and lets Themes win", options, async () => {
+it("stays dark whatever the device and the person ask for, and lets Themes win", options, async () => {
 	const ctx = withAbortSignal(AbortSignal.timeout(80_000), BACKGROUND_CONTEXT);
 	const { browser, show, close } = await workbench([WORKBENCH], ctx);
 	const drawn = async () => {
@@ -233,17 +303,20 @@ it("follows light, dark and system, and lets Themes win", options, async () => {
 	};
 	const root = (script: string) => browser.evaluate(`(() => { const root = document.documentElement; ${script} })()`);
 	const dark = { window: DARK.window, pane: DARK.pane, gap: DARK.window };
-	const light = { window: LIGHT.window, pane: LIGHT.pane, gap: LIGHT.window };
 	try {
 		await show();
 		assert.deepEqual(await drawn(), dark);
-		await browser.colorScheme("light");
-		assert.deepEqual(await drawn(), light);
-		await root(`root.dataset.colorScheme = "dark"`);
-		assert.deepEqual(await drawn(), dark);
-		await browser.colorScheme("dark");
-		await root(`root.dataset.colorScheme = "light"`);
-		assert.deepEqual(await drawn(), light);
+		const before = (await browser.evaluate(LOOK)) as Look;
+		assert.equal(before.scheme, "dark");
+		assert.ok(Object.keys(before.tokens).length > 100, "the page's tokens were read");
+		for (const system of ["light", "dark"] as const)
+			for (const choice of ["system", "light", "dark"]) {
+				await browser.colorScheme(system);
+				await root(
+					choice === "system" ? "delete root.dataset.colorScheme" : `root.dataset.colorScheme = "${choice}"`,
+				);
+				assert.deepEqual(await browser.evaluate(LOOK), before, `${choice} on a ${system} device`);
+			}
 		await root("delete root.dataset.colorScheme");
 
 		// Themes writes its colours inline: each of them has to win over Workbench's.
@@ -268,9 +341,17 @@ it("follows light, dark and system, and lets Themes win", options, async () => {
 				element.setAttribute(name, value);
 				return element;
 			});
-			const own = [document.querySelector("[data-pane-body]"), document.querySelector("[data-pane-tab][data-active]"), ...made]
+			const shown = ["[data-pane-body]", "[data-pane-tab][data-active]", "[data-transcript-markdown] p", "[data-coding-sidebar] li:has([aria-current=page])", "[data-composer-send]"];
+			const own = [...shown.map((selector) => document.querySelector(selector)), ...made]
 				.flatMap((element) => names.map((name) => [name, getComputedStyle(element).getPropertyValue(name)]))
-				.filter(([, value]) => value !== "rgb(1, 2, 3)");
+				// Send clears the hover fills laid over its own.
+				.filter(([, value]) => value !== "rgb(1, 2, 3)" && value !== "transparent");
+			// The empty Send tile reads a variable of Workbench's own, so its drawn colour is what counts.
+			const send = document.querySelector("[data-main-foot] [data-composer-send]");
+			send.style.transition = "none";
+			const tile = getComputedStyle(send).backgroundColor;
+			if (tile !== "rgb(1, 2, 3)") own.push(["the Send tile", tile]);
+			send.removeAttribute("style");
 			for (const element of made) element.remove();
 			root.removeAttribute("style");
 			delete root.dataset.piTheme;
@@ -304,6 +385,12 @@ it("fits a phone", options, async () => {
 		await show();
 		const pane = "getComputedStyle(document.querySelector('[data-coding-strip-body]')).backgroundColor";
 		assert.equal(await browser.evaluate(pane), DARK.pane);
+		const weight = (selector: string) =>
+			browser.evaluate(`getComputedStyle(document.querySelector(${JSON.stringify(selector)})).fontWeight`);
+		assert.equal(
+			await weight("[data-coding-chip][data-active] [role=tab], [data-coding-chip][data-active][role=tab]"),
+			"600",
+		);
 		// The page never scrolls as a whole, so a control past the edge has to be looked for.
 		const outside = `[...document.querySelectorAll("button, a, input, [role=tab], [contenteditable]")]
 			.filter((control) => control.checkVisibility({ opacityProperty: true, visibilityProperty: true }))
@@ -315,6 +402,10 @@ it("fits a phone", options, async () => {
 		// iOS zooms into a field with smaller text.
 		const field = "Number.parseFloat(getComputedStyle(document.querySelector('[data-composer-field]')).fontSize)";
 		assert.ok(((await browser.evaluate(field)) as number) >= 16);
+		await browser.click("[data-coding-rail-open]");
+		const row = '[data-coding-drawer-kept] [data-coding-row][aria-current="page"]';
+		await browser.wait(`document.querySelector('${row}')`);
+		assert.equal(await weight(row), "600");
 		assert.deepEqual(browser.errors, []);
 	} finally {
 		await close(BACKGROUND_CONTEXT);

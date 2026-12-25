@@ -8,7 +8,7 @@ Choose one of your prompts or a finished reply. Pi copies the conversation throu
 
 ## Usage
 
-1. In the main conversation, wait for Pi to finish and for the message queue to empty.
+1. In the main conversation, wait for Pi to finish and for the message queue to empty. While an agent in the session works, the buttons are dimmed.
 2. Choose **Fork from here** (**Ab hier verzweigen** in German). The split icon sits below the right edge of your prompt. On Pi's replies, it sits next to Copy and Quote.
 3. Type your next message in the new session, **Fork of …**. Later messages stay in the original.
 
