@@ -28,6 +28,7 @@ export const messages = branches.messages({
 	en: {
 		title: "Choose a branch",
 		location: "Change location…",
+		folder: "Change folder…",
 		repository: "Repository folder",
 		worktree: "Worktree",
 		detached: "No branch",
@@ -113,6 +114,7 @@ export const messages = branches.messages({
 	de: {
 		title: "Branch wählen",
 		location: "Ort ändern…",
+		folder: "Ordner wechseln…",
 		repository: "Repository-Ordner",
 		worktree: "Worktree",
 		detached: "Kein Branch",

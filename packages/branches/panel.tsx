@@ -179,6 +179,7 @@ export function Current({
 	setOpen,
 	onRename,
 	onRemove,
+	onFolder,
 }: {
 	readonly open: Act | undefined;
 	readonly setOpen: (open: Act | undefined) => void;
@@ -188,6 +189,7 @@ export function Current({
 	readonly error: string | undefined;
 	readonly onRename: (to: string) => void;
 	readonly onRemove: () => void;
+	readonly onFolder: (() => void) | undefined;
 }) {
 	const { t } = useMessages(messages);
 	const [name, setName] = useState(look.branch);
@@ -251,7 +253,7 @@ export function Current({
 	return (
 		<>
 			{children}
-			{look.branch === "" && !removable ? null : (
+			{look.branch === "" && !removable && !onFolder ? null : (
 				<div className={styles.buttons}>
 					{look.branch === "" ? null : (
 						<Button data-branches-act="rename" hierarchy="tertiary" onClick={() => setOpen("rename")}>
@@ -263,9 +265,20 @@ export function Current({
 							{t("remove")}
 						</Button>
 					) : null}
+					{onFolder ? <ChangeFolder onClick={onFolder} /> : null}
 				</div>
 			)}
 		</>
+	);
+}
+
+/** Opens the folders the session can move to, in a Git repository or not. */
+export function ChangeFolder({ onClick }: { readonly onClick: () => void }) {
+	const { t } = useMessages(messages);
+	return (
+		<Button data-branches-act="folder" hierarchy="tertiary" onClick={onClick}>
+			{t("folder")}
+		</Button>
 	);
 }
 

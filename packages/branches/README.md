@@ -25,6 +25,8 @@ If Git fails, the agent does not start. The panel shows Git's message and lets y
 
 Inside a session, the same button switches to another branch or worktree, renames the current branch, or removes the worktree. The session then works in the new folder.
 
+To move the session to any other folder, choose **Change folder…** in the same panel. Outside a Git repository, the folder's name takes the button's place and opens the same list. The move changes no files and applies from the agent's next step, even while it runs. The project keeps its folder.
+
 ## Install
 
 ### Local checkout

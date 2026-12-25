@@ -440,7 +440,7 @@ story("starts as before outside a Git repository", 1, async (own) => {
 	const plain = await own.make("Plain", "plain");
 	await own.browser.evaluate(`void (() => {
 		window.chips = 0;
-		new MutationObserver(() => { if (document.querySelector("[data-branches]")) window.chips++; }).observe(document, { childList: true, subtree: true });
+		new MutationObserver(() => { if (document.querySelector("[data-branches], [data-coding-start-composer] [data-branches-folder]")) window.chips++; }).observe(document, { childList: true, subtree: true });
 	})()`);
 	await own.browser.click(`[data-coding-row="${plain}"]`);
 	await own.browser.wait("document.body.innerText.includes('Change folder')");
@@ -508,3 +508,51 @@ story(
 		"Answer 1.",
 	],
 );
+
+story("moves a session to another folder, in a Git repository or not", 4, async (own) => {
+	const { browser, repo } = own;
+	repo.write("plain/a.txt", "a\n");
+	repo.write("other/a.txt", "a\n");
+	const plain = await own.make("Plain", "plain");
+	const option = (words: string) =>
+		`[...document.querySelectorAll('[role=option]')].find((each) => each.innerText.includes(${JSON.stringify(words)}))`;
+	const pick = async (folder: string) => {
+		await browser.wait(`${option("Browse")} && document.activeElement?.matches("input")`);
+		await browser.call("Input.insertText", { text: repo.at(folder) });
+		await browser.wait(option(folder));
+		await browser.evaluate(`${option(folder)}.click()`);
+	};
+	const outside = `${FOOT} [data-branches-folder]`;
+	const says = (folder: string) =>
+		browser.wait(`document.querySelector('${outside}')?.innerText.includes("${folder}")`);
+	const runs = async (turn: number, folder: string, text: string) => {
+		await own.send(FOOT);
+		await own.answered(turn);
+		assert.equal(own.ran(folder), text);
+	};
+	await browser.click(`[data-coding-row="${plain}"]`);
+	await browser.wait("document.body.innerText.includes('Change folder')");
+	await own.send(START);
+	await own.answered(1);
+	assert.ok(existsSync(repo.at("plain/ran-here.txt")));
+	// From one folder without Git to another, on into a repository, and out again.
+	await says("plain");
+	await browser.click(outside);
+	await pick("other");
+	await says("other");
+	await own.send(FOOT);
+	await own.answered(2);
+	assert.ok(existsSync(repo.at("other/ran-here.txt")));
+	await browser.click(outside);
+	await pick("app");
+	await own.chip(FOOT, "main");
+	await runs(3, "app", "main\n");
+	await browser.click(`${FOOT} [data-branches]`);
+	await own.press('[data-branches-act="folder"]');
+	await pick("plain");
+	await says("plain");
+	await own.send(FOOT);
+	await own.answered(4);
+	assert.equal(own.ran("app"), "main\n");
+	own.clean();
+});

@@ -2,15 +2,17 @@
 // it works.
 
 import { Popover } from "@earendil-works/elanor-react";
-import { type MessageData, type SessionId, sessionOf } from "@earendil-works/pi-roam/v1";
+import { lastName, type MessageData, type SessionId, sessionOf } from "@earendil-works/pi-roam/v1";
 import type { Location } from "@earendil-works/pi-roam/v1/harness";
-import { createPortal, useAction, useHeld, useMessages, usePopup } from "@earendil-works/pi-roam/v1/web";
+import { createPortal, FolderIcon, useAction, useHeld, useMessages, usePopup } from "@earendil-works/pi-roam/v1/web";
+import { useOpenCommandMenu } from "@earendil-works/pi-roam/v1/web/commands";
 import { useConversationLocation } from "@earendil-works/pi-roam/v1/web/sessions";
 import type { ComposerButtonProps } from "@earendil-works/pi-roam/v1/web/transcript";
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import styles from "./branches.module.css";
+import { useMove } from "./location-command.tsx";
 import { type Chosen, chosen, notMoved, startScreen } from "./page-state.ts";
-import { type Act, BranchList, Current, Waiting } from "./panel.tsx";
+import { type Act, BranchList, ChangeFolder, Current, Waiting } from "./panel.tsx";
 import { Checkout, type Choice, Draft, type Look, messages, Repository, released } from "./plugin.ts";
 
 const NOTHING = [] as const;
@@ -80,7 +82,9 @@ function useRepository(workspace: Parameters<typeof sessionOf>[0] | undefined, a
 				: // Shown while it loads only in place of another repository: outside one it would come, push its neighbours
 					// aside and go again.
 					{ kind: answer?.found.kind === "ready" ? "loading" : "none" };
-	return { found, again };
+	/** Known to be no repository, rather than not looked at yet. */
+	const outside = found.kind === "none" && (held.kind === "unavailable" || answer?.of === of);
+	return { found, outside, again };
 }
 
 function OnStart() {
@@ -157,7 +161,9 @@ function InSession({ session }: { readonly session: SessionId }) {
 	const { onOpenChange } = popup;
 	const where = useConversationLocation(session, undefined);
 	const at = where.kind === "ready" ? (where.chosen ?? undefined) : undefined;
-	const { found, again } = useRepository(session, at);
+	const { found, outside, again } = useRepository(session, at);
+	const move = useMove(session);
+	const openMenu = useOpenCommandMenu();
 	const held = useHeld(Checkout, { session }, STATUS);
 	const checkout = held.kind === "ready" ? held.held : undefined;
 	const status = checkout?.data.status;
@@ -183,7 +189,27 @@ function InSession({ session }: { readonly session: SessionId }) {
 
 	const look = found.kind === "ready" ? found.look : undefined;
 	const waits = status !== undefined && !released(status);
-	if (!waits && why === undefined && (found.kind === "none" || !checkout)) return null;
+	const changeFolder =
+		move &&
+		openMenu &&
+		(() => {
+			onOpenChange(false);
+			openMenu({ title: t("location"), page: move.page });
+		});
+	if (!waits && why === undefined && (found.kind === "none" || !checkout))
+		return outside && at && changeFolder ? (
+			<button
+				aria-label={`${t("folder")} ${at.folder}`}
+				className={styles.chip}
+				data-branches-folder=""
+				onClick={changeFolder}
+				title={at.folder}
+				type="button"
+			>
+				<FolderIcon />
+				<span className={styles.name}>{lastName(at.folder)}</span>
+			</button>
+		) : null;
 
 	const run = async (call: Parameters<typeof action.run>[0]) => {
 		setChanging(!waits);
@@ -198,7 +224,13 @@ function InSession({ session }: { readonly session: SessionId }) {
 	const words = (said: MessageData | string) => (typeof said === "string" ? said : t.render(said));
 
 	let content: ReactNode;
-	if (why !== undefined) content = <p className={styles.error}>{words(why)}</p>;
+	if (why !== undefined)
+		content = (
+			<>
+				<p className={styles.error}>{words(why)}</p>
+				{changeFolder ? <ChangeFolder onClick={changeFolder} /> : null}
+			</>
+		);
 	else if (status && waits && !other && !changing)
 		content = (
 			<Waiting
@@ -211,7 +243,13 @@ function InSession({ session }: { readonly session: SessionId }) {
 				}
 			/>
 		);
-	else if (found.kind === "failed") content = <p className={styles.error}>{t("unreadable", found.why)}</p>;
+	else if (found.kind === "failed")
+		content = (
+			<>
+				<p className={styles.error}>{t("unreadable", found.why)}</p>
+				{changeFolder ? <ChangeFolder onClick={changeFolder} /> : null}
+			</>
+		);
 	else if (!look) content = <p className={styles.quiet}>{t("checking")}</p>;
 	else if (!configure) content = <p className={styles.quiet}>{t("readOnly")}</p>;
 	else {
@@ -237,6 +275,7 @@ function InSession({ session }: { readonly session: SessionId }) {
 				disabled={action.pending}
 				error={action.error}
 				look={look}
+				onFolder={changeFolder}
 				onRemove={() => void run((ctx) => configure.remove(ctx))}
 				open={act}
 				setOpen={setAct}

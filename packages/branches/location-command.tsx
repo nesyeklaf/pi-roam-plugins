@@ -38,37 +38,43 @@ function Start(props: StartScreen) {
 
 const NOTHING = [] as const;
 
-function InSession({ session, conversation }: { readonly session: SessionId; readonly conversation: ConversationKey }) {
+/**
+ * How a person moves `session`'s conversation (its main one without) to another folder, whether Git knows it or not:
+ * the command menu's page for it. `undefined` for who may not.
+ */
+export function useMove(session: SessionId, conversation?: ConversationKey) {
 	const where = useConversationLocation(session, conversation);
 	const agent = useSessionAgent(session, NOTHING);
 	const configure = agent.kind === "ready" ? agent.held.can.configure : undefined;
+	const moved = where.kind === "ready" ? where.key : undefined;
 	const { run } = useAction(configure);
 	const move =
 		configure &&
+		moved &&
 		(async (location: Location) => {
 			notMoved.set(undefined);
-			const result = await run((ctx) => configure.moveLocation({ conversation, location }, ctx));
+			const result = await run((ctx) => configure.moveLocation({ conversation: moved, location }, ctx));
 			if (result.kind === "failed") notMoved.set({ session, why: result.error });
 		});
 	const preset = useSessionPreset(session, move);
 	const at = where.kind === "ready" ? where.chosen : undefined;
-	useCommand(
-		CHANGE,
-		at === undefined || move === undefined
-			? undefined
-			: () => ({
-					page: (
-						<LocationPage
-							onChange={(choice) => {
-								if (choice.kind === "folder") void move(choice.location);
-								else notMoved.set({ session, why: messages.message("noScratch") });
-							}}
-							preset={preset}
-							value={at && { kind: "folder", location: at }}
-							workspace={session}
-						/>
-					),
-				}),
+	if (at === undefined || move === undefined) return undefined;
+	const page = (
+		<LocationPage
+			onChange={(choice) => {
+				if (choice.kind === "folder") void move(choice.location);
+				else notMoved.set({ session, why: messages.message("noScratch") });
+			}}
+			preset={preset}
+			value={at && { kind: "folder", location: at }}
+			workspace={session}
+		/>
 	);
+	return { page };
+}
+
+function InSession({ session, conversation }: { readonly session: SessionId; readonly conversation: ConversationKey }) {
+	const page = useMove(session, conversation)?.page;
+	useCommand(CHANGE, page && (() => ({ page })));
 	return null;
 }
