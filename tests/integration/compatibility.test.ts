@@ -60,7 +60,8 @@ it("edits a prompt, forks its revision and copies the original session link", { 
 		await browser.click("[data-main-foot] [data-composer-send]");
 
 		// Both plugins add controls to the same committed prompt, including after a branch change.
-		const prompt = '[data-transcript-user="own"]:has([data-edit-message]):has([data-fork-entry])';
+		const prompt =
+			'[data-transcript-user="own"]:has([data-edit-message]:not([data-disabled])):has([data-fork-entry]:not([data-disabled]))';
 		const transcript = 'document.querySelector("[data-transcript]")';
 		await browser.wait(`${transcript}?.innerText.includes('Search results') && document.querySelector('${prompt}')`);
 		async function checkActions() {

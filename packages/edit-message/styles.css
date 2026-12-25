@@ -8,3 +8,6 @@
 [data-transcript-user="own"] > [data-edit-message]:is(:hover, :focus-visible) {
 	opacity: 1;
 }
+[data-transcript-user="own"] > [data-edit-message][data-disabled] {
+	opacity: var(--semantic-number-opacity-disabled);
+}

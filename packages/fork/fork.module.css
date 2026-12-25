@@ -16,3 +16,6 @@
 .button:focus-visible {
 	opacity: 1;
 }
+.button[data-disabled] {
+	opacity: var(--semantic-number-opacity-disabled);
+}

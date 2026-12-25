@@ -6,6 +6,7 @@ export const edit = plugin("roamkit.edit-message");
 export const messages = edit.messages({
 	en: {
 		title: "Edit message",
+		busy: "Wait for Pi to finish before editing a message.",
 		abort: "Abort",
 		hint: "Sending hides later messages for everyone.",
 		changed: "The conversation changed. Reopen the message before sending.",
@@ -16,6 +17,7 @@ export const messages = edit.messages({
 	},
 	de: {
 		title: "Nachricht bearbeiten",
+		busy: "Warte, bis Pi fertig ist.",
 		abort: "Abbrechen",
 		hint: "Senden blendet spätere Nachrichten für alle aus.",
 		changed: "Der Chat hat sich geändert. Öffne die Nachricht vor dem Senden erneut.",
