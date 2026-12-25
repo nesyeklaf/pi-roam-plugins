@@ -21,7 +21,6 @@ const DARK = {
 	card: "rgb(38, 39, 44)",
 	text: "rgb(236, 237, 239)",
 };
-const LIGHT = { window: "rgb(233, 234, 238)", pane: "rgb(251, 251, 252)" };
 const options = { skip: BROWSER_SKIP, timeout: 85_000 };
 
 /** A page on a session with one prompt and its answer. */
@@ -72,6 +71,7 @@ const LOOK = `(() => {
 		return element && Object.fromEntries(names.map((name) => [name, getComputedStyle(element)[name]]));
 	};
 	return {
+		scheme: root.colorScheme,
 		tokens: Object.fromEntries([...root].filter((name) => name.startsWith("--semantic-")).map((name) => [name, root.getPropertyValue(name)])),
 		window: of("[data-frame]", "backgroundColor", "color"),
 		sidebar: of("[data-coding-sidebar]", "backgroundColor", "borderInlineEndColor"),
@@ -87,6 +87,7 @@ type Look = Record<
 	"window" | "sidebar" | "tabs" | "pane" | "card" | "control" | "answer" | "code",
 	Record<string, string> | null
 > & {
+	scheme: string;
 	tokens: Record<string, string>;
 };
 
@@ -169,13 +170,12 @@ it("draws the working ring and a square checkbox in every theme", options, async
 				await browser.colorScheme(system);
 				const set = choice === "system" ? "delete root.colorScheme" : `root.colorScheme = "${choice}"`;
 				await browser.evaluate(`(() => { const root = document.documentElement.dataset; ${set}; })()`);
-				const dark = (choice === "system" ? system : choice) === "dark";
 				assert.deepEqual(
 					await browser.evaluate(ring),
 					{
 						backgroundImage: "none",
 						borderRadius: "50%",
-						borderRightColor: dark ? "rgb(57, 197, 176)" : "rgb(10, 106, 95)",
+						borderRightColor: "rgb(57, 197, 176)",
 					},
 					`${choice} on a ${system} device`,
 				);
@@ -224,7 +224,7 @@ it("keeps selected parts readable, and tabs edged for more contrast", options, a
 	}
 });
 
-it("follows light, dark and system, and lets Themes win", options, async () => {
+it("stays dark whatever the device and the person ask for, and lets Themes win", options, async () => {
 	const ctx = withAbortSignal(AbortSignal.timeout(80_000), BACKGROUND_CONTEXT);
 	const { browser, show, close } = await workbench([WORKBENCH], ctx);
 	const drawn = async () => {
@@ -233,17 +233,20 @@ it("follows light, dark and system, and lets Themes win", options, async () => {
 	};
 	const root = (script: string) => browser.evaluate(`(() => { const root = document.documentElement; ${script} })()`);
 	const dark = { window: DARK.window, pane: DARK.pane, gap: DARK.window };
-	const light = { window: LIGHT.window, pane: LIGHT.pane, gap: LIGHT.window };
 	try {
 		await show();
 		assert.deepEqual(await drawn(), dark);
-		await browser.colorScheme("light");
-		assert.deepEqual(await drawn(), light);
-		await root(`root.dataset.colorScheme = "dark"`);
-		assert.deepEqual(await drawn(), dark);
-		await browser.colorScheme("dark");
-		await root(`root.dataset.colorScheme = "light"`);
-		assert.deepEqual(await drawn(), light);
+		const before = (await browser.evaluate(LOOK)) as Look;
+		assert.equal(before.scheme, "dark");
+		assert.ok(Object.keys(before.tokens).length > 100, "the page's tokens were read");
+		for (const system of ["light", "dark"] as const)
+			for (const choice of ["system", "light", "dark"]) {
+				await browser.colorScheme(system);
+				await root(
+					choice === "system" ? "delete root.dataset.colorScheme" : `root.dataset.colorScheme = "${choice}"`,
+				);
+				assert.deepEqual(await browser.evaluate(LOOK), before, `${choice} on a ${system} device`);
+			}
 		await root("delete root.dataset.colorScheme");
 
 		// Themes writes its colours inline: each of them has to win over Workbench's.
