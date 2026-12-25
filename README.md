@@ -62,7 +62,7 @@ pi-roam plugin install npm:@nesyeklaf/pi-roam-model-picker
 
 ### [Workbench](https://github.com/nesyeklaf/pi-roam-plugins/tree/main/packages/workbench)
 
-Give all of Pi Roam a calm graphite look, dark and light, for **everyone on your Pi**. Only the appearance changes. A palette from the Themes plugin keeps its own colours.
+Give all of Pi Roam a calm, dark graphite look for **everyone on your Pi**. It has no light version. Only the appearance changes. A palette from the Themes plugin keeps its own colours.
 
 Not yet on npm. Use a [local checkout](#local-checkout) for now. After the first release:
 
@@ -70,7 +70,7 @@ Not yet on npm. Use a [local checkout](#local-checkout) for now. After the first
 pi-roam plugin install npm:@nesyeklaf/pi-roam-workbench
 ```
 
-[![A session beside its changes in the Workbench look, first dark, then light](https://raw.githubusercontent.com/nesyeklaf/pi-roam-plugins/main/packages/workbench/assets/demo.gif)](https://github.com/nesyeklaf/pi-roam-plugins/tree/main/packages/workbench)
+[![A session beside its changes in the Workbench look](https://raw.githubusercontent.com/nesyeklaf/pi-roam-plugins/main/packages/workbench/assets/demo.gif)](https://github.com/nesyeklaf/pi-roam-plugins/tree/main/packages/workbench)
 
 ### Local checkout
 
