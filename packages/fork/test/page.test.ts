@@ -161,6 +161,8 @@ it("keeps the button in sight, dimmed, while Pi works", { skip: BROWSER_SKIP, ti
 		await writeFile(join(folder, "go"), "");
 		await browser.wait(`${button} && !${button}.matches('[data-disabled]')`);
 		assert.equal(await browser.evaluate("document.querySelectorAll('[data-coding-row]').length"), 1);
+		// The worker would refuse a press that got through, and the page would say so.
+		assert.equal(await browser.evaluate("document.querySelectorAll('[role=alert]').length"), 0);
 		assert.deepEqual(browser.errors, []);
 		assert.deepEqual(server.errors, []);
 	} finally {

@@ -8,6 +8,8 @@
 [data-transcript-user="own"] > [data-edit-message]:is(:hover, :focus-visible) {
 	opacity: 1;
 }
-[data-transcript-user="own"] > [data-edit-message][data-disabled] {
+/* A focused one dims its icon alone, so the focus ring stays clear. */
+[data-transcript-user="own"] > [data-edit-message][data-disabled]:not(:focus-visible),
+[data-transcript-user="own"] > [data-edit-message][data-disabled]:focus-visible > svg {
 	opacity: var(--semantic-number-opacity-disabled);
 }

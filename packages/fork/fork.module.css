@@ -16,6 +16,8 @@
 .button:focus-visible {
 	opacity: 1;
 }
-.button[data-disabled] {
+/* A focused one dims its icon alone, so the focus ring stays clear. */
+.button[data-disabled]:not(:focus-visible),
+.button[data-disabled]:focus-visible > svg {
 	opacity: var(--semantic-number-opacity-disabled);
 }

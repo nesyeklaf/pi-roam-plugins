@@ -220,7 +220,8 @@ it(
 			await browser.wait(`${editPanel}?.querySelector('[data-chip-kind=mention]')`);
 			await send(["Another user turn"]);
 			await browser.wait(
-				`${transcript}?.innerText.includes('New reply') && document.querySelector('[data-edit-message]')`,
+				// The open editor disables the pencils too: their title tells an idle session from a busy one.
+				`${transcript}?.innerText.includes('New reply') && document.querySelector('[data-edit-message][title="Edit message"]')`,
 			);
 			await browser.click("[data-message-editor] [data-composer-send]");
 			await browser.wait(`${editPanel}?.querySelector('[data-notice=negative]')`);
