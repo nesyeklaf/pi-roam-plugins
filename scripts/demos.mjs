@@ -2,16 +2,19 @@ import { execFileSync } from "node:child_process";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/pi-roam/v1";
+import { Project } from "@earendil-works/pi-roam/v1/coding";
 import { makeThing, makeWorkspace, Things } from "@earendil-works/pi-roam/v1/server";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { ids, openPage, owner, TEST_MODEL_PROVIDER, testModelProvider } from "@earendil-works/pi-roam/v1/testing";
+import { repository } from "../packages/branches/test/repository.ts";
 import { demoProviders } from "./demo-models.mjs";
 
 const viewport = { width: 1090, height: 550, phone: false };
-const slugs = ["fork", "edit-message", "session-link", "model-picker"];
-const ctx = withAbortSignal(AbortSignal.timeout(90000), BACKGROUND_CONTEXT);
+const slugs = ["fork", "edit-message", "session-link", "model-picker", "branches"];
+const ctx = withAbortSignal(AbortSignal.timeout(180000), BACKGROUND_CONTEXT);
 const providers = demoProviders();
 process.on("exit", providers.remove);
+const repo = repository();
 const page = await openPage(
 	{
 		plugins: [
@@ -237,6 +240,63 @@ try {
 	await click();
 	for (let i = 0; i < 16; i++) await hold(1);
 	save("model-picker");
+
+	await browser.size({ width: 1090, height: 860, phone: false });
+	const project = await server.host.root(async (root) => {
+		const things = await root.get(Things, {});
+		const workspace = await things.pi({}, root);
+		const by = { kind: "person", person: as.person };
+		const input = { folder: repo.at("app") };
+		return (await makeWorkspace(things, Project, { workspace, name: "Shop", by, input }, root)).workspace;
+	}, ctx);
+	await browser.click(row(project));
+	const composer = "[data-coding-start-composer]";
+	const branch = `${composer} [data-branches]`;
+	const choices = "[data-branches-panel]";
+	await browser.wait(`document.querySelector('${branch}[data-branch="main"]')`);
+	await browser.settled(branch);
+	const button = await browser.box(branch);
+	// Below the top bar, as above: no account name enters a frame.
+	await start(304, button.y - 130, 786, 500, button.x + 160, button.y - 60);
+	await pointAt(branch);
+	await click();
+	await browser.settled(choices);
+	await hold(8);
+	await pointAt(`${choices} [data-where="worktree"]`);
+	await click();
+	await hold(5);
+	await pointAt(`${choices} [data-branches-search]`);
+	await click();
+	for (const text of ["feat", "/", "search"]) {
+		await browser.call("Input.insertText", { text });
+		await hold(3);
+	}
+	await pointAt(`${choices} [data-branches-create]`);
+	await hold(6);
+	await click();
+	await browser.wait(
+		`document.querySelector('${branch}[data-state="chosen"]') && !document.querySelector('${choices}')`,
+	);
+	await hold(8);
+	await pointAt(`${composer} [data-message]`);
+	await click();
+	await browser.call("Input.insertText", { text: "Add a search to the shop." });
+	await hold(6);
+	await pointAt(`${composer} [data-composer-send]`);
+	await click();
+	const made = '[data-main-foot] [data-branches][data-branch="feat/search"][data-state="current"]';
+	await browser.wait(`document.querySelector('${made}') && document.querySelector('[data-transcript-answer-foot]')`);
+	await browser.settled(made);
+	// The message box is at the bottom of a session: follow it.
+	const from = clip.y;
+	for (let i = 1; i <= 10; i++) {
+		clip.y = Math.round(from + (860 - clip.height - from) * ((1 - Math.cos((Math.PI * i) / 10)) / 2));
+		await hold(1);
+	}
+	await pointAt(made);
+	await hold(20);
+	save("branches");
 } finally {
 	await page.close(BACKGROUND_CONTEXT);
+	repo.remove();
 }

@@ -1,0 +1,180 @@
+.chip {
+	order: -1;
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	block-size: 28px;
+	min-inline-size: 0;
+	max-inline-size: 220px;
+	padding: 0 8px;
+	border: 0;
+	border-radius: 8px;
+	background: transparent;
+	color: var(--semantic-color-text-secondary);
+	font: var(--semantic-typography-ui-secondary);
+	white-space: nowrap;
+	cursor: pointer;
+}
+
+.chip > svg {
+	flex: none;
+}
+
+.chip:hover,
+.chip[data-popup-open] {
+	background: var(--semantic-color-background-fill-ghost-neutral-hover);
+}
+
+.chip[data-state="chosen"] {
+	color: var(--semantic-color-text-primary);
+	font-weight: 600;
+}
+
+.chip[data-state="asks"],
+.chip[data-failed] {
+	color: var(--semantic-color-text-negative);
+}
+
+.chip[data-state="working"] > svg {
+	animation: pulse 1.2s ease-in-out infinite alternate;
+}
+
+@keyframes pulse {
+	to {
+		opacity: 0.25;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.chip[data-state="working"] > svg {
+		animation: none;
+	}
+}
+
+.chip:focus-visible,
+.popup :focus-visible {
+	outline: 2px solid var(--semantic-color-focus-ring);
+	outline-offset: 1px;
+}
+
+.name {
+	min-inline-size: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* Twice the class: Elanor's own popup rules weigh one. */
+.popup.popup {
+	inline-size: min(380px, calc(100vw - 16px));
+	max-inline-size: none;
+	padding: 12px;
+}
+
+.popup p {
+	margin: 0;
+}
+
+.panel,
+.stack,
+.create {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+.buttons {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
+.panel + .buttons {
+	margin-block-start: 8px;
+	padding-block-start: 8px;
+	border-block-start: 1px solid var(--semantic-color-border-secondary);
+}
+
+.where > * {
+	flex: 1;
+	white-space: nowrap;
+}
+
+.quiet {
+	color: var(--semantic-color-text-secondary);
+	font-size: 12px;
+	overflow-wrap: anywhere;
+}
+
+.error {
+	color: var(--semantic-color-text-negative);
+	font-size: 12px;
+	overflow-wrap: anywhere;
+	white-space: pre-wrap;
+}
+
+.said {
+	max-block-size: 160px;
+	margin: 0;
+	padding: 8px;
+	overflow: auto;
+	border-radius: 8px;
+	background: var(--semantic-color-background-fill-secondary);
+	font-size: 12px;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+.create select {
+	inline-size: 100%;
+	min-block-size: 32px;
+	border: 1px solid var(--semantic-color-border-primary);
+	border-radius: 8px;
+	background: var(--semantic-color-background-canvas);
+	color: inherit;
+	font: inherit;
+}
+
+/* One height whatever it holds: the panel stands on the composer, and its buttons would move away from the pointer. */
+.results {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	block-size: min(240px, 35vh);
+	overflow-y: auto;
+}
+
+.list {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.list button {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	inline-size: 100%;
+	min-block-size: 32px;
+	padding: 0 8px;
+	border: 0;
+	border-radius: 6px;
+	background: none;
+	color: inherit;
+	font: inherit;
+	text-align: start;
+	cursor: pointer;
+}
+
+.list button > .quiet {
+	flex: none;
+}
+
+.list button:hover {
+	background: var(--semantic-color-background-fill-ghost-neutral-hover);
+}
+
+.list button[aria-current] {
+	font-weight: 600;
+}

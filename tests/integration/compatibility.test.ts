@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT, type FolderPath, withAbortSignal } from "@earendil-works/pi-roam/v1";
+import { Project } from "@earendil-works/pi-roam/v1/coding";
 import { makeWorkspace, Things } from "@earendil-works/pi-roam/v1/server";
 import { ROOT_MAIN, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import {
@@ -13,6 +14,7 @@ import {
 	TEST_MODEL_PROVIDER,
 	testModelProvider,
 } from "@earendil-works/pi-roam/v1/testing";
+import { repository } from "../../packages/branches/test/repository.ts";
 
 it("edits a prompt, forks its revision and copies the original session link", { skip: BROWSER_SKIP }, async () => {
 	const ctx = withAbortSignal(AbortSignal.timeout(55000), BACKGROUND_CONTEXT);
@@ -26,6 +28,7 @@ it("edits a prompt, forks its revision and copies the original session link", { 
 				`${packages}/fork`,
 				`${packages}/session-link`,
 				`${packages}/model-picker`,
+				`${packages}/branches`,
 				`${packages}/workbench`,
 				TEST_MODEL_PROVIDER,
 			],
@@ -120,3 +123,76 @@ it("edits a prompt, forks its revision and copies the original session link", { 
 		await page.close(BACKGROUND_CONTEXT);
 	}
 });
+
+it(
+	"chooses a model and a worktree side by side, on the start screen and in the session",
+	{
+		skip: BROWSER_SKIP,
+	},
+	async () => {
+		const ctx = withAbortSignal(AbortSignal.timeout(55000), BACKGROUND_CONTEXT);
+		const packages = `${import.meta.dirname}/../../packages`;
+		const repo = repository();
+		const page = await openPage(
+			{
+				leaveOut: ["ssh"],
+				idleMs: 120_000,
+				plugins: [`${packages}/model-picker`, `${packages}/branches`, TEST_MODEL_PROVIDER],
+				as: owner,
+				viewport: DESKTOP,
+			},
+			ctx,
+		);
+		const { browser, server, as } = page;
+		try {
+			const project = await server.host.root(async (root) => {
+				const things = await root.get(Things, {});
+				const workspace = await things.pi({}, root);
+				await testModelProvider(server, { by: as, workspace, script: ["Ready."] }, ctx);
+				const by = { kind: "person", person: as.person } as const;
+				const input = { folder: repo.at("app") as FolderPath };
+				return (await makeWorkspace(things, Project, { workspace, name: "App", by, input }, root)).workspace;
+			}, ctx);
+			await page.open("/?app=pi.coding.app");
+			await browser.click(`[data-coding-row="${project}"]`);
+
+			async function bothWork(at: string, branch: string) {
+				const chip = `${at} [data-branches][data-branch="${branch}"]`;
+				const model = `${at} [data-providers-model-trigger]`;
+				await browser.wait(`document.querySelector('${chip}') && document.querySelector('${model}')`);
+				await browser.settled(chip);
+				const left = await browser.box(chip);
+				const right = await browser.box(model);
+				const gap = right.x - left.x - left.width;
+				assert.ok(gap >= 0 && gap <= 24, `Unexpected gap: ${gap}`);
+				await browser.click(model);
+				await browser.wait("document.querySelector('[data-model-picker]')");
+				await browser.call("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape" });
+				await browser.wait("!document.querySelector('[data-model-picker]')");
+			}
+			const start = "[data-coding-start-composer]";
+			await bothWork(start, "main");
+			await browser.click(`${start} [data-branches]`);
+			const panel = "[data-branches-panel]";
+			await browser.settled(`${panel} [data-where=worktree]`);
+			await browser.click(`${panel} [data-where=worktree]`);
+			await browser.type(`${panel} [data-branches-search]`, "side");
+			await browser.settled(`${panel} [data-branches-create]`);
+			await browser.click(`${panel} [data-branches-create]`);
+			await browser.wait(`document.querySelector('${start} [data-branches][data-state=chosen]')`);
+			await browser.type(`${start} [data-message]`, "Go");
+			await browser.click(`${start} [data-composer-send]`);
+			await browser.wait("document.querySelector('[data-transcript]')?.innerText.includes('Ready.')");
+			await bothWork("[data-main-foot]", "side");
+			await browser.size(PHONE);
+			await bothWork("[data-main-foot]", "side");
+			assert.ok(await browser.evaluate("!document.querySelector('[data-composer-more]')"));
+			assert.equal(repo.git("app-side", "branch", "--show-current"), "side");
+			assert.deepEqual(browser.errors, []);
+			assert.deepEqual(server.errors, []);
+		} finally {
+			await page.close(BACKGROUND_CONTEXT);
+			repo.remove();
+		}
+	},
+);

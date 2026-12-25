@@ -1,0 +1,47 @@
+{
+	"name": "@nesyeklaf/pi-roam-branches",
+	"version": "0.1.0",
+	"description": "Choose a branch or worktree when you start a session, and switch, rename or remove it later.",
+	"license": "MIT",
+	"type": "module",
+	"keywords": [
+		"pi-roam",
+		"pi-roam-plugin",
+		"branches"
+	],
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/nesyeklaf/pi-roam-plugins.git",
+		"directory": "packages/branches"
+	},
+	"homepage": "https://github.com/nesyeklaf/pi-roam-plugins/tree/main/packages/branches#readme",
+	"bugs": {
+		"url": "https://github.com/nesyeklaf/pi-roam-plugins/issues"
+	},
+	"publishConfig": {
+		"access": "public"
+	},
+	"files": [
+		"plugin.json",
+		"*.ts",
+		"*.tsx",
+		"*.css",
+		"assets/demo.gif",
+		"CHANGELOG.md",
+		"LICENSE",
+		"README.md"
+	],
+	"engines": {
+		"node": ">=26.15.1"
+	},
+	"peerDependencies": {
+		"@earendil-works/pi-roam": "^1.11.0"
+	},
+	"scripts": {
+		"check": "biome ci . && tsc -p . && pi-roam plugin check .",
+		"test": "node --import @earendil-works/pi-roam/v1/testing/register --test --test-timeout=90000 \"test/*.test.ts\""
+	},
+	"devDependencies": {
+		"@earendil-works/pi-roam": "1.11.0"
+	}
+}

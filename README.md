@@ -60,6 +60,18 @@ pi-roam plugin install npm:@nesyeklaf/pi-roam-model-picker
 
 <a href="https://github.com/nesyeklaf/pi-roam-plugins/tree/main/packages/model-picker"><img width="420" alt="Applying a setup, switching on Ultra for Overdrive and choosing a permission" src="https://raw.githubusercontent.com/nesyeklaf/pi-roam-plugins/main/packages/model-picker/assets/demo.gif"></a>
 
+### [Branches](https://github.com/nesyeklaf/pi-roam-plugins/tree/main/packages/branches)
+
+Start a session in the repository folder or in its own Git worktree, and switch, rename or remove it later. The agent waits until Git has finished. **A switch in the repository folder changes the files for everyone who uses that folder.**
+
+Not yet on npm. Use a [local checkout](#local-checkout) for now. After the first release:
+
+```sh
+pi-roam plugin install npm:@nesyeklaf/pi-roam-branches
+```
+
+<a href="https://github.com/nesyeklaf/pi-roam-plugins/tree/main/packages/branches"><img width="420" alt="Choosing a new worktree on the start screen and sending the first message" src="https://raw.githubusercontent.com/nesyeklaf/pi-roam-plugins/main/packages/branches/assets/demo.gif"></a>
+
 ### [Workbench](https://github.com/nesyeklaf/pi-roam-plugins/tree/main/packages/workbench)
 
 Give all of Pi Roam a calm, dark graphite look for **everyone on your Pi**. It has no light version. Only the appearance changes. A palette from the Themes plugin keeps its own colours.
@@ -89,6 +101,7 @@ pi-roam plugin install ./packages/edit-message
 pi-roam plugin install ./packages/session-link
 pi-roam plugin install ./packages/context
 pi-roam plugin install ./packages/model-picker
+pi-roam plugin install ./packages/branches
 pi-roam plugin install ./packages/workbench
 ```
 
