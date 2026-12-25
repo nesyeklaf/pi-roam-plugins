@@ -88,6 +88,12 @@ export const messages = branches.messages({
 			`Git lists a worktree at ${folder}, but the folder is gone. Run "git worktree prune", then try again.`,
 		notAWorktree: "This is the repository folder, not a worktree.",
 		nested: (folder: string) => `Another worktree is inside this one: ${folder}. Remove or move it first.`,
+		repositoryInside: (folder: string) =>
+			`Another repository is inside this worktree: ${folder}. Its work would be deleted. Remove or move it first.`,
+		linkOut: (link: string) =>
+			`The link ${link} leads out of this worktree. Git would delete the files behind it. Remove the link first.`,
+		hiddenEdits: (file: string) =>
+			`Git was told to ignore changes to "${file}", so they could be lost. Run "git update-index --no-skip-worktree --no-assume-unchanged" on the file first.`,
 		leftover: (folder: string) =>
 			`Git removed the worktree but could not delete everything in ${folder}. The session is in the repository folder now. Close programs that use the old folder, then delete the rest yourself.`,
 		detachedLoss: "No branch is checked out here, so commits could be lost. Create a branch first.",
@@ -95,7 +101,7 @@ export const messages = branches.messages({
 			count === 1
 				? "1 uncommitted change would be lost. Commit or discard it first."
 				: `${count} uncommitted changes would be lost. Commit or discard them first.`,
-		ownAgent: "The agent of this session is running. Stop it or wait until it has finished.",
+		ownAgent: "An agent of this session is running. Stop it or wait until it has finished.",
 		otherAgent: "An agent of another session is running in this folder. Wait until it has finished.",
 		otherSession: "Another session uses this folder. Archive it or move it first.",
 		noLocation: "This session works in no folder.",
@@ -168,6 +174,12 @@ export const messages = branches.messages({
 		notAWorktree: "Das ist der Repository-Ordner, kein Worktree.",
 		nested: (folder: string) =>
 			`In diesem Worktree liegt ein weiterer: ${folder}. Entferne oder verschiebe ihn zuerst.`,
+		repositoryInside: (folder: string) =>
+			`In diesem Worktree liegt ein anderes Repository: ${folder}. Dessen Arbeit würde gelöscht. Entferne oder verschiebe es zuerst.`,
+		linkOut: (link: string) =>
+			`Die Verknüpfung ${link} führt aus diesem Worktree hinaus. Git würde die Dateien dahinter löschen. Entferne zuerst die Verknüpfung.`,
+		hiddenEdits: (file: string) =>
+			`Git soll Änderungen an „${file}“ ignorieren, deshalb könnten sie verloren gehen. Führe zuerst „git update-index --no-skip-worktree --no-assume-unchanged“ für die Datei aus.`,
 		leftover: (folder: string) =>
 			`Git hat den Worktree entfernt, konnte aber nicht alles in ${folder} löschen. Die Session ist jetzt im Repository-Ordner. Schließe Programme, die den alten Ordner nutzen, und lösche den Rest selbst.`,
 		detachedLoss: "Hier ist kein Branch ausgecheckt. Commits könnten verloren gehen. Lege zuerst einen Branch an.",
@@ -175,7 +187,7 @@ export const messages = branches.messages({
 			count === 1
 				? "1 nicht committete Änderung ginge verloren. Committe oder verwirf sie zuerst."
 				: `${count} nicht committete Änderungen gingen verloren. Committe oder verwirf sie zuerst.`,
-		ownAgent: "Der Agent dieser Session läuft. Stoppe ihn oder warte, bis er fertig ist.",
+		ownAgent: "Ein Agent dieser Session läuft. Stoppe ihn oder warte, bis er fertig ist.",
 		otherAgent: "Ein Agent einer anderen Session läuft in diesem Ordner. Warte, bis er fertig ist.",
 		otherSession: "Eine andere Session nutzt diesen Ordner. Archiviere oder verschiebe sie zuerst.",
 		noLocation: "Diese Session arbeitet in keinem Ordner.",
@@ -275,7 +287,7 @@ export const Checkout = branches.remote("checkout", {
 	state: { status: Status },
 	methods: {
 		/**
-		 * Asked by the session's worker before each model request, with who wrote last: whether the agent may work, and
+		 * Asked by the session's worker before each model request, with who started the session: whether the agent may work, and
 		 * where the server has it work now.
 		 */
 		begin: method(obj({ person: opt(PersonId) }), obj({ status: Status, location: union([Location, nul()]) })),

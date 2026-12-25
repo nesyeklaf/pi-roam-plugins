@@ -7,13 +7,17 @@ import {
 	reportError,
 	sleep,
 	until,
+	withAbortSignal,
 } from "@earendil-works/pi-roam/v1";
 import { type ConversationKey, conversationId, conversationKey, inputAuthor } from "@earendil-works/pi-roam/v1/harness";
 import { chord, defineExtension, GenerationTask, hook, WorkerRuntime } from "@earendil-works/pi-roam/v1/worker";
 import { HarnessPlugins, SessionHarness, SessionSettings } from "@earendil-works/pi-roam/v1/worker/harness";
 import { branches, Checkout, released } from "./plugin.ts";
+import { saysFolder } from "./prompt.ts";
 
 const RETRY_MS = 2000;
+/** How long a move takes at most to arrive here; then the server is asked again, as there may be a newer one. */
+const ARRIVES_MS = 10_000;
 
 export default defineFacet((host) => {
 	contribute(host, branches.id("gate"), (self) => {
@@ -21,10 +25,10 @@ export default defineFacet((host) => {
 		const settings = self.registry(SessionSettings);
 		const harness = self.registry(SessionHarness);
 
-		/** Who wrote to the main conversation last: the choice of their start screen may be on its way. */
-		async function lastPerson(main: ConversationKey, context: Context): Promise<PersonId | undefined> {
+		/** Who wrote to the main conversation first: they started the session, and their choice may be on its way. */
+		async function firstPerson(main: ConversationKey, context: Context): Promise<PersonId | undefined> {
 			const found = await harness.value?.durable.conversation(conversationId(main), context);
-			const page = await found?.entries({ order: "descending" }, 100, undefined, context);
+			const page = await found?.entries({ order: "ascending" }, 100, undefined, context);
 			for (const entry of page?.items ?? []) {
 				const author = inputAuthor(entry);
 				if (author?.kind === "person") return author.person;
@@ -36,7 +40,7 @@ export default defineFacet((host) => {
 		async function mayWork(context: Context): Promise<string | undefined> {
 			const now = settings.value;
 			if (!now?.known) throw new Error("branches: the session's settings are not known yet");
-			const person = await lastPerson(now.main, context);
+			const person = await firstPerson(now.main, context);
 			const { status, location } = await chord(async (ctx) => {
 				const checkout = await ctx.get(Checkout, { session });
 				const { begin } = checkout;
@@ -56,7 +60,7 @@ export default defineFacet((host) => {
 					next?.known === true &&
 					next.location?.machine === location?.machine &&
 					next.location?.folder === location?.folder,
-				context,
+				withAbortSignal(AbortSignal.timeout(ARRIVES_MS), context),
 			);
 			return status.kind === "done" ? location?.folder : undefined;
 		}
@@ -79,8 +83,7 @@ export default defineFacet((host) => {
 				if (folder === undefined || !now?.known || conversationKey(api.conversationId) !== now.main)
 					return undefined;
 				// The prompt of a run that waited was made before the move.
-				const prompt = JSON.stringify(messages.filter(({ role }) => role === "system"));
-				if (prompt.includes(JSON.stringify(folder).slice(1, -1))) return undefined;
+				if (saysFolder(messages, folder)) return undefined;
 				const content = `The session was moved to ${folder} before you started. Your tools run there. Ignore any other working directory named above.`;
 				return { messages: [...messages, { role: "user" as const, content, timestamp: api.now() }] };
 			},

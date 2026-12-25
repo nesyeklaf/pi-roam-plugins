@@ -45,6 +45,7 @@ import {
 import { AgentKind, SessionControl } from "@earendil-works/pi-roam/v1/sessions";
 import { GitError, isAt, look, mayRemove, placeIn, planFor, type Run, removeWorktree, rename } from "./git.ts";
 import { Checkout, type Choice, Draft, messages, Repository, type Status, type Work } from "./plugin.ts";
+import { losesNothing, unlink } from "./removal.ts";
 import { LiveSessions, othersIn } from "./sessions.ts";
 import { Store, serveStore } from "./store.ts";
 
@@ -242,15 +243,15 @@ export default defineFacet((host) => {
 							await (await root.get(SessionControl, { session })).stop({}, root);
 							return null;
 						}, ctx);
-					if (use === "folder") {
-						if (!(await store.settle({ session }, ctx))) throw asRefusal(refuse(messages.message("movedOn")));
-						return null;
-					}
 					return work
 						.root(async (root) => {
 							await mine(root);
-							const attempt = crypto.randomUUID();
 							const rows = await root.get(Store, {});
+							if (use === "folder") {
+								if (!(await rows.settle({ session }, root))) throw refuse(messages.message("movedOn"));
+								return null;
+							}
+							const attempt = crypto.randomUUID();
 							if ((await rows.run({ session, attempt, choice: use, what: "start" }, root)) === null)
 								throw refuse(messages.message("movedOn"));
 							work.start(session, use, attempt);
@@ -360,6 +361,18 @@ function workOf(self: Pick<Parameters<Parameters<typeof contribute>[2]>[0], "get
 		return { agent, location: agent.location.value };
 	}
 
+	/** Whether the session's agent or one of its subagents works now, as its own process says. */
+	async function agentsRun(session: SessionId, ctx: Root): Promise<boolean> {
+		const { agent } = await agentOf(session, ctx);
+		const control = await ctx.get(SessionControl, { session });
+		const { rows } = await until(agent.subagents, () => true, ctx);
+		const states = await Promise.all([
+			control.answer({}, ctx),
+			...rows.map(({ conversation }) => control.answer({ conversation }, ctx)),
+		]);
+		return states.some(({ state }) => state !== "idle");
+	}
+
 	async function made(session: SessionId, location: Location | null, ctx: Root) {
 		const { info } = await ctx.get(Workspace, { workspace: session });
 		return { session, at: madeAt(session), workspace: info.value.parent, location };
@@ -435,6 +448,7 @@ function workOf(self: Pick<Parameters<Parameters<typeof contribute>[2]>[0], "get
 		if (place === undefined) throw refuse(messages.message("notARepository"));
 		await inTurn(`${location.machine} ${place.common}`, async () => {
 			await mayRemove(git, place);
+			const links = await losesNothing(git, machine.env, place.root, ctx);
 			await nobodyIn(place.root, place.worktrees, machine, location, session, false, ctx);
 			const home = place.repository as string;
 			let target = await placedFolder(machine.env, `${home}/${place.prefix}`.replace(/\/$/, ""), ctx);
@@ -443,7 +457,9 @@ function workOf(self: Pick<Parameters<Parameters<typeof contribute>[2]>[0], "get
 			const folder: FolderPath = target.value;
 			await move(session, { machine: location.machine, folder }, ctx);
 			try {
-				await removeWorktree(gitOn(machine, folder, ctx), place);
+				const from = gitOn(machine, folder, ctx);
+				await unlink(from, machine.env, place.root, links, ctx);
+				await removeWorktree(from, place);
 			} catch (error) {
 				// An open file can stop Windows halfway: what is left is no checkout any more, and no place to work.
 				const left = await placeIn(gitOn(machine, location.folder, ctx)).catch(() => undefined);
@@ -504,8 +520,7 @@ function workOf(self: Pick<Parameters<Parameters<typeof contribute>[2]>[0], "get
 			let after: Status = before;
 			try {
 				// Asked once new requests wait: none can slip in between.
-				const { state } = await (await ctx.get(SessionControl, { session })).answer({}, ctx);
-				if (state !== "idle") throw refuse(messages.message("ownAgent"));
+				if (await agentsRun(session, ctx)) throw refuse(messages.message("ownAgent"));
 				await work(location, ctx);
 				after = { kind: "done", at: Date.now() as EpochMs };
 				return null;

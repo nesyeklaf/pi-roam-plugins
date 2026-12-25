@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { chmodSync, existsSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync } from "node:fs";
 import { it } from "node:test";
 import {
 	BACKGROUND_CONTEXT,
@@ -341,6 +341,52 @@ story("opens what a failing hook left behind on a retry", async (kit, ctx) => {
 		assert.equal((await settled()).kind, "done");
 		assert.match((await kit.locationOf(session)).folder, /app-one$/);
 	});
+});
+
+story("removes no worktree with work in it that Git does not see", async (kit) => {
+	const { repo } = kit;
+	const session = await kit.session();
+	await kit.as(kit.me, async (root) => {
+		const own = await configure(session, root);
+		await own.change(make("one"), root);
+		const there = (await kit.locationOf(session)).folder;
+		const refusedWith = async (key: string, file: string, text: string) => {
+			assert.equal(await refusal(own.remove(root)), key);
+			assert.equal(readFileSync(repo.at(file), "utf8"), text);
+			assert.equal((await kit.locationOf(session)).folder, there);
+		};
+		for (const flag of ["skip-worktree", "assume-unchanged"]) {
+			repo.git("app-one", "update-index", `--${flag}`, "a.txt");
+			repo.write("app-one/a.txt", "hidden\n");
+			await refusedWith("hiddenEdits", "app-one/a.txt", "hidden\n");
+			repo.git("app-one", "update-index", `--no-${flag}`, "a.txt");
+			repo.git("app-one", "restore", "a.txt");
+		}
+		// Another repository in an ignored folder, with a file of its own.
+		repo.write("app/.git/info/exclude", "deps/\nlinks/\n");
+		repo.git("", "clone", "-q", repo.at("origin.git"), "app-one/deps/lib");
+		repo.write("app-one/deps/lib/new.txt", "new\n");
+		await refusedWith("repositoryInside", "app-one/deps/lib/new.txt", "new\n");
+		rmSync(repo.at("app-one/deps"), { recursive: true, force: true });
+
+		repo.write("outside/keep.txt", "keep\n");
+		mkdirSync(repo.at("app-one/links"));
+		symlinkSync(repo.at("outside"), repo.at("app-one/links/out"), "junction");
+		// As pnpm lays out `node_modules`: Git for Windows would stop halfway at this one.
+		repo.write("app-one/links/.store/lib/index.js", "1\n");
+		symlinkSync(repo.at("app-one/links/.store/lib"), repo.at("app-one/links/zlib"), "junction");
+		// Git leaves the folder behind a link alone, but not behind a Windows junction.
+		if (process.platform === "win32") {
+			await refusedWith("linkOut", "outside/keep.txt", "keep\n");
+			rmSync(repo.at("app-one/links/out"));
+			repo.git("app", "worktree", "lock", repo.at("app-one"));
+			await refusedWith("gitSaid", "app-one/links/zlib/index.js", "1\n");
+			repo.git("app", "worktree", "unlock", repo.at("app-one"));
+		}
+		await own.remove(root);
+	});
+	assert.equal(existsSync(repo.at("app-one")), false);
+	assert.equal(readFileSync(repo.at("outside/keep.txt"), "utf8"), "keep\n");
 });
 
 if (process.platform === "win32")

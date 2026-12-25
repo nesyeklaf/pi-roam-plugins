@@ -21,7 +21,7 @@ export class GitError extends Error {
 }
 
 /** Refuses with a message of the plugin's. */
-const refused = (said: MessageData) => new GitError(said.key, said);
+export const refused = (said: MessageData) => new GitError(said.key, said);
 
 /** The most refs a look answers. */
 export const REFS_MAX = 1000;
@@ -192,6 +192,12 @@ export async function planFor(run: Run, place: Place, choice: Choice): Promise<P
 			};
 		const from = local ? undefined : remoteRef(refs, branch);
 		await needsFolder(run, place, from ? `refs/remotes/${from}` : `${HEADS}${branch}`, branch);
+		// Git switches away from commits no branch or tag has, and nothing but its log would name them then.
+		if (
+			(await branchAt(run, at)) === "" &&
+			(await run(["for-each-ref", "--contains", "HEAD", "--count=1"], { at })) === ""
+		)
+			throw refused(messages.message("detachedLoss"));
 		return {
 			root: at,
 			switches: true,
@@ -278,6 +284,9 @@ async function needsFolder(run: Run, place: Place, commit: string, label: string
  */
 async function addWithBranch(run: Run, track: string, branch: string, root: string, from: string) {
 	const start = await run(["rev-parse", "--verify", "--end-of-options", `${from}^{commit}`]);
+	// A fetch may have taken a while. A branch someone made meanwhile is theirs, not one to clean up below.
+	if ((await refsOf(run)).some((ref) => ref.remote === "" && ref.name === branch))
+		throw refused(messages.message("exists", branch));
 	try {
 		await run(["worktree", "add", track, "-b", branch, root, from], { slow: true });
 	} catch (error) {

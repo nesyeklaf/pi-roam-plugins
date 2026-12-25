@@ -262,3 +262,20 @@ it("does not switch the repository folder to a commit without the session's fold
 	assert.equal(branch("app"), "main");
 	assert.equal(repo.git("app", "branch", "--list", "two"), "");
 });
+
+it("does not switch away from commits no branch has", async () => {
+	repo.git("app", "branch", "other");
+	repo.git("app", "switch", "-q", "--detach");
+	// Nothing is lost while a branch has the commit.
+	await apply(open("repository", "other"));
+	repo.git("app", "switch", "-q", "--detach");
+	repo.write("app/a.txt", "two\n");
+	repo.commit("app", "on no branch");
+	const work = head("app");
+	await assert.rejects(plan(open("repository", "other")), refusedWith("detachedLoss"));
+	assert.equal(head("app"), work);
+	// A new branch keeps them.
+	await apply(make("repository", "kept"));
+	assert.equal(head("app", "kept"), work);
+	await apply(open("repository", "other"));
+});

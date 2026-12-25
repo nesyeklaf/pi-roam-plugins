@@ -34,7 +34,7 @@ const RAN_SLOWLY = callAnswer("bash", { command: "sleep 14; git branch --show-cu
 
 type Kit = Awaited<ReturnType<typeof kit>>;
 
-async function kit(turns: number, ran: typeof RAN, ctx: Context) {
+async function kit(turns: number, ran: string | readonly string[], ctx: Context) {
 	const repo = repository();
 	const page = await openPage(
 		{
@@ -65,7 +65,8 @@ async function kit(turns: number, ran: typeof RAN, ctx: Context) {
 	const provider = await server.host.root(async (root) => {
 		const things = await root.get(Things, {});
 		const workspace = await things.pi({}, root);
-		const script = Array.from({ length: turns }, (_, at) => [ran, `Answer ${at + 1}.`]).flat();
+		const script =
+			typeof ran === "string" ? Array.from({ length: turns }, (_, at) => [ran, `Answer ${at + 1}.`]).flat() : ran;
 		return testModelProvider(server, { by: as, workspace, script }, ctx);
 	}, ctx);
 	/** Clicks once the element stays where it is: the panel moves when what it holds changes. */
@@ -126,7 +127,12 @@ async function kit(turns: number, ran: typeof RAN, ctx: Context) {
 }
 
 /** One story on a Pi of its own, with `turns` answers of the agent. */
-function story(name: string, turns: number, tell: (kit: Kit, ctx: Context) => Promise<void>, ran = RAN) {
+function story(
+	name: string,
+	turns: number,
+	tell: (kit: Kit, ctx: Context) => Promise<void>,
+	ran: string | readonly string[] = RAN,
+) {
 	it(name, { skip: BROWSER_SKIP, timeout: 90_000 }, async () => {
 		const ctx = withAbortSignal(AbortSignal.timeout(60_000), BACKGROUND_CONTEXT);
 		const own = await kit(turns, ran, ctx);
@@ -455,7 +461,7 @@ story(
 		await own.send(START);
 		await own.browser.wait(`document.querySelector("[data-transcript]")?.innerText.includes("sleep 14")`);
 		await own.choose(FOOT, "repository", "one", true);
-		await own.error("The agent of this session is running");
+		await own.error("An agent of this session is running");
 		// Another session may not switch the folder under it either, and its own agent does not start.
 		await own.start();
 		await own.choose(START, "repository", "two", true);
@@ -469,4 +475,36 @@ story(
 		own.clean();
 	},
 	RAN_SLOWLY,
+);
+
+story(
+	"refuses to change a folder while only a subagent runs in it",
+	1,
+	async (own, ctx) => {
+		const { repo } = own;
+		await own.start();
+		await own.send(START);
+		await own.answered(1);
+		while (!existsSync(repo.at("helper.txt"))) await sleep(100, ctx);
+		await own.choose(FOOT, "repository", "one", true);
+		await own.error("An agent of this session is running");
+		assert.equal(repo.git("app", "branch", "--show-current"), "main");
+		// The subagent ends where it began. Then the change goes through.
+		while (!readFileSync(repo.at("helper.txt"), "utf8").includes("after")) await sleep(100, ctx);
+		assert.equal(readFileSync(repo.at("helper.txt"), "utf8"), "before main\nafter main\n");
+		await sleep(1500, ctx);
+		await own.press("[data-branches-create]");
+		await own.chip(FOOT, "one");
+		own.clean();
+	},
+	[
+		callAnswer("codemode", {
+			code: 'return await tools.pi__subagents__tools__spawn({ name: "helper", task: "work" })',
+		}),
+		// Every conversation goes through the script: the main agent takes the folder first and answers at once.
+		callAnswer("bash", {
+			command: `mkdir ../main 2>/dev/null && exit 0; echo "before $(git branch --show-current)" >> ../helper.txt; sleep 14; echo "after $(git branch --show-current)" >> ../helper.txt`,
+		}),
+		"Answer 1.",
+	],
 );
