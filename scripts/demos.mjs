@@ -168,7 +168,7 @@ try {
 	await browser.type(draft, "How should we store saved searches?");
 	await browser.click("[data-main-foot] [data-composer-send]");
 	await browser.wait(
-		`document.querySelector('${split}') && document.querySelector('${pencil}') && document.querySelector('[data-transcript-answer-foot]')`,
+		`document.querySelector('${split}:not([data-disabled])') && document.querySelector('${pencil}:not([data-disabled])') && document.querySelector('[data-transcript-answer-foot]')`,
 	);
 	await browser.settled(prompt);
 	const bubble = await browser.box(prompt);

@@ -8,7 +8,7 @@ Use Pi Roam's composer to revise an earlier prompt. Your draft stays separate, a
 
 ## Usage
 
-1. Wait for Pi to finish, then click the pencil below the right edge of your prompt in the main conversation.
+1. Wait for Pi to finish, then click the pencil below the right edge of your prompt in the main conversation. While an agent in the session works, the pencil is dimmed.
 2. Change the text. For example, add "Include a short example" to a request for release notes. Type `@` to see available mentions or start with `/` to choose a prompt template. Both menus show suggestions for this session.
 3. Choose **Abort** to discard your edits and return to your draft. To submit the revision, choose **Send** or use your usual send shortcut.
 
