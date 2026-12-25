@@ -9,7 +9,7 @@
 	--semantic-font-family-prose: var(--primitive-font-family-sans-serif);
 
 	--semantic-dimension-radius-small: 0.5rem;
-	--semantic-dimension-radius-medium: 0.5rem;
+	--semantic-dimension-radius-medium: 0.75rem;
 	--semantic-dimension-radius-large: 0.75rem;
 
 	--semantic-typography-ui-secondary-font-size: 0.8125rem;
@@ -36,6 +36,7 @@
 	--workbench-gap: var(--semantic-color-background-surface);
 	--workbench-popup: var(--semantic-color-background-canvas);
 	--workbench-popup-fill: var(--semantic-color-background-fill-secondary);
+	--workbench-popup-secondary: var(--semantic-color-text-secondary);
 	--workbench-working: var(--semantic-color-icon-information);
 	--workbench-asks: var(--semantic-color-background-fill-primary-information);
 	--workbench-on-asks: var(--semantic-color-text-on-primary-fill);
@@ -48,8 +49,11 @@
 		--semantic-typography-ui-label-font-size: 0.8125rem;
 	}
 
+	/* What a person writes is as large as what they read. The shorthand is resolved at the root, so it is set again. */
 	[data-composer-field] {
-		--semantic-typography-ui-primary-font-size: 0.9375rem;
+		--semantic-typography-ui-primary:
+			var(--semantic-typography-prose-primary-font-weight) 0.9375rem /
+			var(--semantic-typography-ui-primary-line-height) var(--semantic-font-family-ui);
 	}
 }
 
@@ -69,6 +73,15 @@
 	}
 }
 
+/* A checkbox is 16px: a control's radius would make it a circle. */
+[role="checkbox"] {
+	--semantic-dimension-radius-small: 0.25rem;
+}
+
+[data-composer-field][data-composer-field] {
+	border-radius: var(--semantic-dimension-radius-large);
+}
+
 /* Panes: rounded cards on the window. */
 [data-pane-layout][data-pane-layout] {
 	background: var(--workbench-gap);
@@ -85,13 +98,11 @@
 }
 
 [data-pane-tabs][data-pane-tabs] {
-	--tab-edge: transparent;
 	background: var(--workbench-gap);
 }
 
 /* The phone's panes: a strip of tabs above one pane that reaches the screen's edges. */
 [data-coding-strip][data-coding-strip] {
-	--edge: transparent;
 	background: var(--workbench-gap);
 }
 
@@ -99,6 +110,16 @@
 	--semantic-color-background-canvas: var(--workbench-pane);
 	background: var(--workbench-pane);
 	border-radius: var(--semantic-dimension-radius-large) var(--semantic-dimension-radius-large) 0 0;
+}
+
+@media not (prefers-contrast: more) {
+	[data-pane-tabs][data-pane-tabs] {
+		--tab-edge: transparent;
+	}
+
+	[data-coding-strip][data-coding-strip] {
+		--edge: transparent;
+	}
 }
 
 /* Tabs: a pill for the open one, drawn by the pseudo-element that drew the tab's lines. */
@@ -121,9 +142,13 @@
 	background: var(--semantic-color-background-fill-secondary-active);
 }
 
-/* Secondary text is too faint on the selected row's fill and on a message's, so there it takes the stronger grey. */
+/* Secondary text is too faint on a selected fill and on a message's, so there it takes the stronger grey. */
 [data-coding-sidebar] li:has([aria-current="page"]),
-[data-coding-drawer] li:has([aria-current="page"]),
+[data-coding-drawer-kept] li:has([aria-current="page"]),
+:has(> [data-coding-inbox-row][aria-current="true"]),
+[data-pane-tab][data-active],
+[data-coding-chip][data-active],
+[data-current],
 [data-transcript-user] {
 	--semantic-color-text-secondary: var(--semantic-color-text-on-secondary-fill);
 }
@@ -147,7 +172,7 @@
 }
 
 /* A working agent: a turning ring in the working colour, in place of the picture of Pi's mark. */
-span[data-working][data-working][aria-hidden] {
+:root:root span[data-working][data-working][aria-hidden] {
 	animation: workbench-turn 1.1s linear infinite;
 	background: none;
 	border: 2px solid var(--workbench-working);
@@ -163,7 +188,7 @@ span[data-working][data-working][aria-hidden] {
 }
 
 @media (prefers-reduced-motion: reduce) {
-	span[data-working][data-working][aria-hidden] {
+	:root:root span[data-working][data-working][aria-hidden] {
 		animation: none;
 	}
 }
@@ -182,10 +207,18 @@ span[data-working][data-working][aria-hidden] {
 
 /* Dialogs and popovers stand a step above the window, and the fields and cards in them another. The phone's sidebar is a
  * dialog too, but the window's own part. */
-[role="dialog"]:not([data-coding-drawer]),
+[role="dialog"]:not([data-coding-drawer-kept]),
 [role="alertdialog"] {
 	--semantic-color-background-canvas: var(--workbench-popup);
 	--semantic-color-background-fill-secondary: var(--workbench-popup-fill);
+}
+
+/* On that step a hovered row's secondary text needs a lighter grey. A selected row in it keeps its own, stronger one. */
+[role="dialog"]:not([data-coding-drawer-kept]),
+[role="alertdialog"],
+[role="menu"],
+[role="listbox"] {
+	--semantic-color-text-secondary: var(--workbench-popup-secondary);
 }
 
 @media (width >= 48rem) {

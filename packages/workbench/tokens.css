@@ -6,6 +6,7 @@
 	--workbench-gap: #e9eaee;
 	--workbench-popup: #ffffff;
 	--workbench-popup-fill: #f0f1f4;
+	--workbench-popup-secondary: #565860;
 	--workbench-working: #0a6a5f;
 	--workbench-asks: #815200;
 	--workbench-on-asks: #ffffff;
@@ -105,6 +106,7 @@
 		--workbench-gap: #1d1e22;
 		--workbench-popup: #26272c;
 		--workbench-popup-fill: #2a2b31;
+		--workbench-popup-secondary: #b0b2b8;
 		--workbench-working: #39c5b0;
 		--workbench-asks: #f2b33d;
 		--workbench-on-asks: #17181b;
@@ -204,6 +206,7 @@
 	--workbench-gap: #1d1e22;
 	--workbench-popup: #26272c;
 	--workbench-popup-fill: #2a2b31;
+	--workbench-popup-secondary: #b0b2b8;
 	--workbench-working: #39c5b0;
 	--workbench-asks: #f2b33d;
 	--workbench-on-asks: #17181b;

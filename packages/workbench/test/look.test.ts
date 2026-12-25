@@ -77,7 +77,7 @@ const LOOK = `(() => {
 		sidebar: of("[data-coding-sidebar]", "backgroundColor", "borderInlineEndColor"),
 		tabs: of("[data-pane-tabs]", "backgroundColor"),
 		pane: of("[data-pane-body]", "backgroundColor", "borderRadius", "margin"),
-		card: of("[data-composer-field]", "backgroundColor", "color", "fontFamily", "fontSize"),
+		card: of("[data-composer-field]", "backgroundColor", "borderRadius", "fontFamily", "fontSize"),
 		control: of("[data-coding-new]", "borderRadius", "fontFamily", "fontSize"),
 		answer: of("[data-transcript-markdown] p", "fontFamily", "fontSize", "color"),
 		code: of("[data-transcript-markdown] code", "fontFamily"),
@@ -118,11 +118,10 @@ it("draws the design's values, from this server alone", options, async () => {
 		assert.match(look.control?.fontFamily ?? "", /^"IBM Plex Sans"/);
 		assert.match(look.answer?.fontFamily ?? "", /^"IBM Plex Sans"/);
 		assert.match(look.code?.fontFamily ?? "", /^"IBM Plex Mono"/);
-		const card = `(() => { for (let e = document.querySelector("[data-composer-field]"); e; e = e.parentElement) {
-			const { backgroundColor, borderRadius } = getComputedStyle(e);
-			if (backgroundColor !== "rgba(0, 0, 0, 0)") return { backgroundColor, borderRadius };
-		} })()`;
-		assert.deepEqual(await browser.evaluate(card), { backgroundColor: DARK.card, borderRadius: "8px" });
+		assert.equal(look.card?.backgroundColor, DARK.card);
+		assert.equal(look.card?.borderRadius, "12px");
+		const draft = "getComputedStyle(document.querySelector('[data-main-foot] [data-message]')).fontSize";
+		assert.equal(await browser.evaluate(draft), "15px");
 
 		await browser.wait(`["IBM Plex Sans", "IBM Plex Mono"].every((family) =>
 			[...document.fonts].some((font) => font.family.includes(family) && font.status === "loaded"))`);
@@ -132,6 +131,56 @@ it("draws the design's values, from this server alone", options, async () => {
 		assert.deepEqual(hosts, [origin]);
 		assert.deepEqual(browser.errors, []);
 		assert.deepEqual(server.errors, []);
+	} finally {
+		await close(BACKGROUND_CONTEXT);
+	}
+});
+
+/** Draws one of the host's parts by the class its stylesheet gives it: a part this page doesn't show by itself. */
+const part = (rule: RegExp, attributes: Record<string, string>, pseudo: string, names: readonly string[]) => `(() => {
+	const rules = [...document.styleSheets].flatMap((sheet) => [...sheet.cssRules]);
+	const flat = (rule) => [rule.selectorText ?? "", ...[...(rule.cssRules ?? [])].flatMap(flat)];
+	const found = rules.flatMap(flat).map((selector) => selector.match(${rule})).find(Boolean);
+	if (!found) return null;
+	const element = document.createElement("span");
+	element.className = found[1];
+	for (const [name, value] of Object.entries(${JSON.stringify(attributes)})) element.setAttribute(name, value);
+	document.body.append(element);
+	const style = getComputedStyle(element, ${JSON.stringify(pseudo)});
+	const drawn = Object.fromEntries(${JSON.stringify(names)}.map((name) => [name, style[name]]));
+	element.remove();
+	return drawn;
+})()`;
+
+it("draws the working ring and a square checkbox in every theme", options, async () => {
+	const ctx = withAbortSignal(AbortSignal.timeout(80_000), BACKGROUND_CONTEXT);
+	const { browser, show, close } = await workbench([WORKBENCH], ctx);
+	const mark = { "data-working": "", "aria-hidden": "true" };
+	const ring = part(/\.([\w-]*mark)\[data-working\]/, mark, "", [
+		"backgroundImage",
+		"borderRadius",
+		"borderRightColor",
+	]);
+	const box = part(/\.(checkbox-module_root[\w-]*)/, { role: "checkbox" }, "::before", ["borderRadius"]);
+	try {
+		await show();
+		for (const system of ["dark", "light"] as const)
+			for (const choice of ["system", "dark", "light"]) {
+				await browser.colorScheme(system);
+				const set = choice === "system" ? "delete root.colorScheme" : `root.colorScheme = "${choice}"`;
+				await browser.evaluate(`(() => { const root = document.documentElement.dataset; ${set}; })()`);
+				const dark = (choice === "system" ? system : choice) === "dark";
+				assert.deepEqual(
+					await browser.evaluate(ring),
+					{
+						backgroundImage: "none",
+						borderRadius: "50%",
+						borderRightColor: dark ? "rgb(57, 197, 176)" : "rgb(10, 106, 95)",
+					},
+					`${choice} on a ${system} device`,
+				);
+			}
+		assert.deepEqual(await browser.evaluate(box), { borderRadius: "4px" });
 	} finally {
 		await close(BACKGROUND_CONTEXT);
 	}
@@ -159,6 +208,17 @@ it("follows light, dark and system, and lets Themes win", options, async () => {
 		assert.deepEqual(await drawn(), light);
 		await root("delete root.dataset.colorScheme");
 
+		// Themes writes its colours inline: each of them has to win over Workbench's.
+		const lost = await browser.evaluate(`(() => {
+			const root = document.documentElement;
+			const names = [...getComputedStyle(root)].filter((name) => name.startsWith("--semantic-color-"));
+			for (const name of names) root.style.setProperty(name, "rgb(1, 2, 3)");
+			const lost = names.filter((name) => getComputedStyle(root).getPropertyValue(name) !== "rgb(1, 2, 3)");
+			root.removeAttribute("style");
+			return names.length > 100 ? lost : ["too few tokens read: " + names.length];
+		})()`);
+		assert.deepEqual(lost, []);
+
 		// What the Themes plugin does to the page for a palette, then for an accent tint of its Default palette.
 		await root(`root.dataset.piTheme = "nord";
 			root.style.setProperty("--semantic-color-background-canvas", "#2e3440");
@@ -185,7 +245,14 @@ it("fits a phone", options, async () => {
 		await show();
 		const pane = "getComputedStyle(document.querySelector('[data-coding-strip-body]')).backgroundColor";
 		assert.equal(await browser.evaluate(pane), DARK.pane);
-		assert.equal(await browser.evaluate("document.documentElement.scrollWidth"), 390);
+		// The page never scrolls as a whole, so a control past the edge has to be looked for.
+		const outside = `[...document.querySelectorAll("button, a, input, [role=tab], [contenteditable]")]
+			.filter((control) => control.checkVisibility({ opacityProperty: true, visibilityProperty: true }))
+			.filter((control) => !control.closest("[data-coding-strip]"))
+			.map((control) => [control.ariaLabel ?? control.textContent, control.getBoundingClientRect()])
+			.filter(([, box]) => box.width > 1 && (box.left < 0 || box.right > innerWidth))
+			.map(([name]) => name)`;
+		assert.deepEqual(await browser.evaluate(outside), []);
 		// iOS zooms into a field with smaller text.
 		const field = "Number.parseFloat(getComputedStyle(document.querySelector('[data-composer-field]')).fontSize)";
 		assert.ok(((await browser.evaluate(field)) as number) >= 16);
@@ -205,6 +272,7 @@ it("leaves no trace once it is off", options, async () => {
 	};
 	try {
 		const before = await look();
+		assert.ok(Object.keys(before.tokens).length > 100, "the page's tokens were read");
 		cpSync(WORKBENCH, folder, {
 			recursive: true,
 			filter: (path) => !/[\\/](node_modules|test|assets)$/.test(path.slice(WORKBENCH.length)),

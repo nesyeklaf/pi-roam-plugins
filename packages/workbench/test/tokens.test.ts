@@ -55,6 +55,20 @@ for (const [name, tokens] of [
 			for (const line of ["focus-ring", "focus-ring-negative", "border-primary", "background-switch"])
 				check(`${line} on the ${ground}`, color(line), back, 3);
 		}
+		// The hover fill is see-through: what is read is its colour over the ground it lies on.
+		const [r = 0, g = 0, b = 0, alpha = 0] = [
+			...color("background-fill-ghost-neutral-hover").matchAll(/[\d.]+/g),
+		].map(Number);
+		const hovered = (back: string) =>
+			`#${rgb(back)
+				.map((v, i) => Math.round(v * (1 - alpha) + ([r, g, b][i] ?? 0) * alpha))
+				.map((v) => v.toString(16).padStart(2, "0"))
+				.join("")}`;
+		const popup = tokens.get("--workbench-popup-secondary") ?? assert.fail();
+		check("a hovered row's secondary text in the window", color("text-secondary"), hovered(grounds.window), 4.5);
+		check("a hovered row's secondary text in a pane", color("text-secondary"), hovered(pane), 4.5);
+		check("a hovered row's secondary text in a popup", popup, hovered(grounds.popup), 4.5);
+		check("a hovered card's secondary text in a popup", popup, hovered(grounds["popup card"]), 4.5);
 		for (const state of ["information", "positive", "warning", "negative"])
 			for (const step of ["", "-hover", "-active"]) {
 				const fill = `background-fill-secondary-${state}${step}`;
@@ -64,7 +78,7 @@ for (const [name, tokens] of [
 		for (const step of ["", "-hover", "-active"]) {
 			check(`a primary button${step}`, color("text-on-primary-fill"), color(`background-fill-primary${step}`), 4.5);
 			check(
-				`hovered secondary text${step}`,
+				`strong secondary text on its fill${step}`,
 				color("text-on-secondary-fill"),
 				color(`background-fill-secondary${step}`),
 				4.5,
