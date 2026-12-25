@@ -46,6 +46,7 @@ Replace the template placeholders. Check the package name, ID, required built-in
 ## Prepare a pull request
 
 - Explain the user-visible change, the previous behavior and the test that distinguishes them. Note any changes to permissions or stored data.
+- For a UI change, follow [DESIGN.md](https://github.com/nesyeklaf/pi-roam-plugins/blob/main/DESIGN.md). Use Pi Roam’s `--semantic-*` tokens, not its hex values.
 - Update the package README. Use absolute links to files on `main` so they work on npm. For a UI change, refresh `packages/<slug>/assets/demo.gif` with synthetic content only. Exclude real prompts, paths, account details and session links.
 - For a release-worthy change, run `npm run changeset` and select only the affected packages. Describe the change for users. Leave version numbers and generated changelog entries to the [release process](https://github.com/nesyeklaf/pi-roam-plugins/blob/main/docs/releasing.md).
 - Run all checks below. Report the operating system, browser and any skipped or failing tests. The package check should exercise the packed artifacts without sibling plugins.
