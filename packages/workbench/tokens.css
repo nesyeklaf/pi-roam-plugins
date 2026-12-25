@@ -5,6 +5,9 @@
 	color-scheme: dark;
 	--workbench-pane: #17181b;
 	--workbench-gap: #1d1e22;
+	--workbench-row: #2a2b31;
+	--workbench-prose: #c4c6cc;
+	--workbench-send-idle: #303137;
 	--workbench-popup: #26272c;
 	--workbench-popup-fill: #2a2b31;
 	--workbench-popup-secondary: #b0b2b8;

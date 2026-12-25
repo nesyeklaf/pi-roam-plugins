@@ -38,7 +38,11 @@ async function workbench(plugins: readonly string[], ctx: Context, phone = false
 	);
 	const { server, as: by } = page;
 	const workspace = await server.host.root(async (r) => (await r.get(Things, {})).pi({}, r), ctx);
-	const provider = await testModelProvider(server, { by, workspace, script: ["Done. `npm test` passes."] }, ctx);
+	const provider = await testModelProvider(
+		server,
+		{ by, workspace, script: ["## Result\n\nDone. `npm test` passes."] },
+		ctx,
+	);
 	const session = await server.host.root(async (root) => {
 		const made = await makeWorkspace(
 			await root.get(Things, {}),
@@ -124,6 +128,41 @@ it("draws the design's values, from this server alone", options, async () => {
 		const draft = "getComputedStyle(document.querySelector('[data-main-foot] [data-message]')).fontSize";
 		assert.equal(await browser.evaluate(draft), "15px");
 
+		const style = (selector: string, pseudo: string, ...names: string[]) =>
+			browser.evaluate(`(() => {
+				const style = getComputedStyle(document.querySelector(${JSON.stringify(selector)}), ${JSON.stringify(pseudo)});
+				return ${JSON.stringify(names)}.map((name) => style[name]);
+			})()`);
+		assert.deepEqual(
+			await style(
+				"[data-transcript-user] > :first-child",
+				"",
+				"backgroundColor",
+				"borderRadius",
+				"fontSize",
+				"color",
+			),
+			[DARK.card, "12px", "15px", DARK.text],
+		);
+		assert.equal(look.answer?.color, "rgb(196, 198, 204)");
+		assert.deepEqual(await style("[data-transcript-markdown] :is(h1, h2, h3, h4, h5, h6)", "", "color"), [DARK.text]);
+		assert.deepEqual(await style("[data-pane-tab][data-active]", "::before", "backgroundColor"), [DARK.pane]);
+		assert.deepEqual(await style("[data-pane-tab][data-active] [role=tab]", "", "fontWeight"), ["600"]);
+		assert.deepEqual(await style('[data-coding-row][aria-current="page"]', "", "fontWeight"), ["600"]);
+		const row = `(() => {
+			for (let e = document.querySelector('[data-coding-row][aria-current="page"]'); e; e = e.parentElement)
+				for (const pseudo of [null, "::before"]) {
+					const { backgroundColor } = getComputedStyle(e, pseudo);
+					if (!/, 0\\)$|\\/ 0\\)$/.test(backgroundColor)) return backgroundColor;
+				}
+		})()`;
+		assert.equal(await browser.evaluate(row), "rgb(42, 43, 49)");
+		const send = "[data-main-foot] [data-composer-send]";
+		assert.deepEqual(await style(send, "", "backgroundColor", "opacity"), ["rgb(48, 49, 55)", "1"]);
+		await browser.type("[data-main-foot] [data-message]", "Next");
+		await browser.wait(`!document.querySelector("${send}").disabled`);
+		assert.deepEqual(await style(send, "", "backgroundColor", "color"), [DARK.text, DARK.pane]);
+
 		await browser.wait(`["IBM Plex Sans", "IBM Plex Mono"].every((family) =>
 			[...document.fonts].some((font) => font.family.includes(family) && font.status === "loaded"))`);
 		const hosts = await browser.evaluate(
@@ -197,8 +236,6 @@ it("keeps selected parts readable, and tabs edged for more contrast", options, a
 			const made = document.body.appendChild(document.createElement("div"));
 			made.innerHTML = '<p data-current></p><section><button data-coding-inbox-row aria-current="true"></button></section>';
 			const greys = {
-				tab: read(document.querySelector("[data-pane-tab][data-active]")),
-				row: read(document.querySelector("[data-coding-sidebar] li:has([aria-current=page])")),
 				prompt: read(document.querySelector("[data-transcript-user]")),
 				current: read(made.querySelector("p")),
 				inbox: read(made.querySelector("section")),
@@ -209,8 +246,6 @@ it("keeps selected parts readable, and tabs edged for more contrast", options, a
 		})()`);
 		const strong = "#c4c6cc";
 		assert.deepEqual(greys, {
-			tab: strong,
-			row: strong,
 			prompt: strong,
 			current: strong,
 			inbox: strong,

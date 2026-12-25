@@ -3,6 +3,9 @@
  * rule in whatever order the page links its stylesheets. */
 
 :root:root:root {
+	/* The page's own text colour, for a part inside one that changes it. */
+	--workbench-ink: var(--semantic-color-text-primary);
+
 	--primitive-font-family-sans-serif: "IBM Plex Sans", "Helvetica Neue", "Arial", sans-serif;
 	--primitive-font-family-mono: "IBM Plex Mono", ui-monospace, "Menlo", "Consolas", monospace;
 	--semantic-font-family-ui: var(--primitive-font-family-sans-serif);
@@ -34,12 +37,22 @@
 :root:root:root[data-pi-theme] {
 	--workbench-pane: var(--semantic-color-background-canvas);
 	--workbench-gap: var(--semantic-color-background-surface);
+	--workbench-row: var(--semantic-color-background-fill-ghost-neutral-active);
+	--workbench-prose: var(--semantic-color-text-primary);
+	--workbench-send-idle: var(--semantic-color-background-fill-secondary-hover);
 	--workbench-popup: var(--semantic-color-background-canvas);
 	--workbench-popup-fill: var(--semantic-color-background-fill-secondary);
 	--workbench-popup-secondary: var(--semantic-color-text-secondary);
 	--workbench-working: var(--semantic-color-icon-information);
 	--workbench-asks: var(--semantic-color-background-fill-primary-information);
 	--workbench-on-asks: var(--semantic-color-text-on-primary-fill);
+}
+
+/* What a person writes is as large as what they read. The shorthand is resolved at the root, so it is set again. */
+[data-transcript-user] > :first-child {
+	--semantic-typography-ui-primary:
+		var(--semantic-typography-prose-primary-font-weight) 0.9375rem / var(--semantic-typography-ui-primary-line-height)
+		var(--semantic-font-family-ui);
 }
 
 /* Interface text is 13px where a mouse works the page. Touch keeps 16px: iOS zooms into a field with smaller text. */
@@ -49,7 +62,6 @@
 		--semantic-typography-ui-label-font-size: 0.8125rem;
 	}
 
-	/* What a person writes is as large as what they read. The shorthand is resolved at the root, so it is set again. */
 	[data-composer-field] {
 		--semantic-typography-ui-primary:
 			var(--semantic-typography-prose-primary-font-weight) 0.9375rem /
@@ -78,8 +90,44 @@
 	--semantic-dimension-radius-small: 0.25rem;
 }
 
-[data-composer-field][data-composer-field] {
+[data-composer-field][data-composer-field],
+[data-transcript-user][data-transcript-user] > :first-child {
 	border-radius: var(--semantic-dimension-radius-large);
+}
+
+/* An agent's prose is a step quieter than what a person writes; its headings and stressed words are not. */
+[data-transcript-markdown] {
+	--semantic-color-text-primary: var(--workbench-prose);
+}
+
+[data-transcript-markdown] :is(h1, h2, h3, h4, h5, h6, strong, th) {
+	--semantic-color-text-primary: var(--workbench-ink);
+	color: var(--workbench-ink);
+}
+
+/* Send is the one main button here: light once there is something to send, a grey tile before. */
+[data-composer-send][data-composer-send],
+[data-composer-stop][data-composer-stop] {
+	--semantic-color-background-fill-ghost-active: transparent;
+	--semantic-color-background-fill-ghost-hover: transparent;
+	--semantic-color-background-fill-ghost-information-active: transparent;
+	--semantic-color-background-fill-ghost-information-hover: transparent;
+	background: var(--semantic-color-background-fill-primary);
+	border-radius: var(--semantic-dimension-radius-small);
+	color: var(--semantic-color-text-on-primary-fill);
+}
+
+@media (hover: hover) {
+	[data-composer-send][data-composer-send]:hover:enabled,
+	[data-composer-stop][data-composer-stop]:hover {
+		background: var(--semantic-color-background-fill-primary-hover);
+	}
+}
+
+[data-composer-send][data-composer-send]:disabled {
+	background: var(--workbench-send-idle);
+	color: var(--semantic-color-text-secondary);
+	opacity: 1;
 }
 
 /* The end of a file's card, its diff or its header while closed, keeps to the card's round corners. */
@@ -134,7 +182,7 @@
 	}
 }
 
-/* Tabs: a pill for the open one, drawn by the pseudo-element that drew the tab's lines. */
+/* Tabs: a pill in its pane's colour for the open one, drawn by the pseudo-element that drew the tab's lines. */
 [data-pane-tabs] [data-pane-tab][data-pane-tab],
 [data-coding-strip] [data-coding-chip][data-coding-chip] {
 	background: transparent;
@@ -151,7 +199,16 @@
 
 [data-pane-tabs] [data-pane-tab][data-pane-tab][data-active]::before,
 [data-coding-strip] [data-coding-chip][data-coding-chip][data-active]::before {
-	background: var(--semantic-color-background-fill-secondary-active);
+	background: var(--workbench-pane);
+}
+
+/* What is open is semibold: its tab and its row. */
+[data-pane-tab][data-active] [role="tab"][role="tab"],
+[data-coding-chip][data-active] [role="tab"][role="tab"],
+[data-coding-chip][data-active][role="tab"],
+[data-coding-sidebar] [data-coding-row][aria-current="page"],
+[data-coding-drawer-kept] [data-coding-row][aria-current="page"] {
+	font-weight: 600;
 }
 
 /* For a person who asks for more contrast, every tab has an edge, as in the host's look. */
@@ -163,14 +220,16 @@
 }
 
 /* Secondary text is too faint on a selected fill and on a message's, so there it takes the stronger grey. */
-[data-coding-sidebar] li:has([aria-current="page"]),
-[data-coding-drawer-kept] li:has([aria-current="page"]),
 :has(> [data-coding-inbox-row][aria-current="true"]),
-[data-pane-tab][data-active],
-[data-coding-chip][data-active],
 [data-current],
 [data-transcript-user] {
 	--semantic-color-text-secondary: var(--semantic-color-text-on-secondary-fill);
+}
+
+/* The open session's row: quieter than a selected control, so the list doesn't outshine the work. */
+[data-coding-sidebar] li:has([aria-current="page"]),
+[data-coding-drawer-kept] li:has([aria-current="page"]) {
+	--semantic-color-background-fill-ghost-neutral-active: var(--workbench-row);
 }
 
 /* The sidebar stands on the window without a line; its edge shows while it is dragged or focused. */
