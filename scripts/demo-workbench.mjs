@@ -1,10 +1,9 @@
-// The Workbench demo: one session with its changes, a menu and the switch from dark to light. It stands apart from
+// The Workbench demo: one session with its changes and a menu. It stands apart from
 // demos.mjs, whose recordings show the other plugins in Pi Roam's own look.
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
 import { BACKGROUND_CONTEXT, withAbortSignal } from "@earendil-works/pi-roam/v1";
 import { ThisDevice } from "@earendil-works/pi-roam/v1/environments";
 import { makeWorkspace, OneThing, Things } from "@earendil-works/pi-roam/v1/server";
@@ -122,11 +121,7 @@ try {
 	await browser.escape();
 	await browser.wait(`!document.querySelector('${terminals}')`);
 	await pointAt("[data-composer-field]");
-	await hold(6);
-	await browser.colorScheme("light");
-	// The colours fade over; the frames hold what they end at.
-	await delay(600);
-	await hold(24);
+	await hold(20);
 	const path = "packages/workbench/assets/demo.gif";
 	mkdirSync("packages/workbench/assets", { recursive: true });
 	execFileSync(

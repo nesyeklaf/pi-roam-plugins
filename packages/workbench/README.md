@@ -1,12 +1,12 @@
 # Workbench
 
-A calm graphite look for all of Pi Roam, dark and light. Rounded panes stand apart by gaps instead of lines, text is set in IBM Plex, and colour is kept for state. Structure, behaviour and data stay as they are.
+A calm, dark graphite look for all of Pi Roam. Rounded panes stand apart by gaps instead of lines, text is set in IBM Plex, and colour is kept for state. Structure, behaviour and data stay as they are.
 
-![A session beside its changes in the Workbench look, first dark, then light](https://raw.githubusercontent.com/nesyeklaf/pi-roam-plugins/main/packages/workbench/assets/demo.gif)
+![A session beside its changes in the Workbench look](https://raw.githubusercontent.com/nesyeklaf/pi-roam-plugins/main/packages/workbench/assets/demo.gif)
 
 ## Usage
 
-Install it and reload the page. There is nothing to set. It follows the light, dark or system theme each person chose in **Preferences**.
+Install it and reload the page. There is nothing to set. Workbench is dark only: it stays dark even if a person or their device asks for a light theme.
 
 | Colour | Meaning |
 | --- | --- |
@@ -75,7 +75,7 @@ npm run check --workspace @nesyeklaf/pi-roam-workbench
 npm test --workspace @nesyeklaf/pi-roam-workbench
 ```
 
-`tokens.css` gives Pi Roam's design tokens their colours. `styles.css` holds what tokens can't say. The tests check the drawn values in both themes, contrast, a palette and a tint as Themes sets them, that no other host is asked, and that turning the plugin off restores every value.
+`tokens.css` gives Pi Roam's design tokens their colours. `styles.css` holds what tokens can't say. The tests check the drawn values, that they stay the same in every theme, contrast, a palette and a tint as Themes sets them, that no other host is asked, and that turning the plugin off restores every value.
 
 ## Credits
 
