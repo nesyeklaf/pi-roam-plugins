@@ -1,9 +1,0 @@
-{
-	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
-	"name": "roamkit.context",
-	"version": "0.2.0",
-	"title": "Pi Context",
-	"description": "Cache-aware tool pruning, chapter summaries and searchable, reversible model views for Pi Roam.",
-	"requires": ["pi.harness", "pi.transcript"],
-	"icon": "history"
-}
