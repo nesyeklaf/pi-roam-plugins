@@ -232,7 +232,7 @@ export function Current({
 				</div>
 			</form>
 		);
-	if (open === "remove")
+	if (open === "remove" && removable)
 		return (
 			<div className={styles.panel}>
 				<b>{t("removeTitle", look.branch || t("detached"))}</b>

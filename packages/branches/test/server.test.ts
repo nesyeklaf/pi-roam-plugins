@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { chmodSync, existsSync } from "node:fs";
 import { it } from "node:test";
 import {
@@ -314,3 +316,52 @@ story("finishes what a page asked for after the page has closed", async (kit, ct
 		assert.match((await kit.locationOf(session)).folder, new RegExp(`app-${branch}$`));
 	}
 });
+
+story("opens what a failing hook left behind on a retry", async (kit, ctx) => {
+	const { repo } = kit;
+	const hook = repo.at("app/.git/hooks/post-checkout");
+	repo.write("app/.git/hooks/post-checkout", "#!/bin/sh\necho no >&2\nexit 1\n");
+	chmodSync(hook, 0o755);
+	const location = await kit.locationOf(await kit.session());
+	await kit.as(kit.me, async (root) => {
+		const draft = await root.get(Draft, { draft: "d" });
+		await draft.save({ workspace: kit.project, ...location, choice: make("one") }, root);
+		const session = await kit.session();
+		const settled = async () => {
+			for (;;) {
+				const status = await kit.status(session);
+				if (status && status.kind !== "working") return status;
+				await sleep(100, ctx);
+			}
+		};
+		assert.ok(await draft.link({ session }, root));
+		const failed = await settled();
+		assert.ok(failed.kind === "failed");
+		await (await configure(session, root)).settle({ use: failed.choice }, root);
+		assert.equal((await settled()).kind, "done");
+		assert.match((await kit.locationOf(session)).folder, /app-one$/);
+	});
+});
+
+if (process.platform === "win32")
+	story("leaves the session in the repository folder when Windows keeps part of a worktree", async (kit) => {
+		const { repo } = kit;
+		const session = await kit.session();
+		await kit.as(kit.me, async (root) => {
+			const own = await configure(session, root);
+			const { folder } = await kit.locationOf(session);
+			await own.change(make("one"), root);
+			const open = spawn(process.execPath, ["-e", "console.log(1); setTimeout(() => {}, 60000)"], {
+				cwd: repo.at("app-one/apps/web"),
+				windowsHide: true,
+			});
+			try {
+				await once(open.stdout, "data");
+				assert.equal(await refusal(own.remove(root)), "leftover");
+				assert.equal((await kit.locationOf(session)).folder, folder);
+			} finally {
+				open.kill();
+				await once(open, "exit");
+			}
+		});
+	});

@@ -87,6 +87,9 @@ export const messages = branches.messages({
 		missing: (folder: string) =>
 			`Git lists a worktree at ${folder}, but the folder is gone. Run "git worktree prune", then try again.`,
 		notAWorktree: "This is the repository folder, not a worktree.",
+		nested: (folder: string) => `Another worktree is inside this one: ${folder}. Remove or move it first.`,
+		leftover: (folder: string) =>
+			`Git removed the worktree but could not delete everything in ${folder}. The session is in the repository folder now. Close programs that use the old folder, then delete the rest yourself.`,
 		detachedLoss: "No branch is checked out here, so commits could be lost. Create a branch first.",
 		dirty: (count: number) =>
 			count === 1
@@ -163,6 +166,10 @@ export const messages = branches.messages({
 		missing: (folder: string) =>
 			`Git kennt einen Worktree unter ${folder}, aber der Ordner fehlt. Führe „git worktree prune“ aus und versuche es erneut.`,
 		notAWorktree: "Das ist der Repository-Ordner, kein Worktree.",
+		nested: (folder: string) =>
+			`In diesem Worktree liegt ein weiterer: ${folder}. Entferne oder verschiebe ihn zuerst.`,
+		leftover: (folder: string) =>
+			`Git hat den Worktree entfernt, konnte aber nicht alles in ${folder} löschen. Die Session ist jetzt im Repository-Ordner. Schließe Programme, die den alten Ordner nutzen, und lösche den Rest selbst.`,
 		detachedLoss: "Hier ist kein Branch ausgecheckt. Commits könnten verloren gehen. Lege zuerst einen Branch an.",
 		dirty: (count: number) =>
 			count === 1

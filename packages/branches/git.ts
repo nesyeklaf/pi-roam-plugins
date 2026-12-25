@@ -104,6 +104,10 @@ async function refsOf(run: Run): Promise<Ref[]> {
 	return refs;
 }
 
+/** Whether `branch` is checked out in `root`: a hook can fail a change that Git has already made. */
+export const isAt = async (run: Run, branch: string, root: string) =>
+	(await refsOf(run)).some((ref) => ref.remote === "" && ref.name === branch && ref.path === root);
+
 /** The checked-out branch, "" for a detached HEAD. */
 async function branchAt(run: Run, at?: string): Promise<string> {
 	try {
@@ -177,6 +181,9 @@ export async function planFor(run: Run, place: Place, choice: Choice): Promise<P
 
 	if (inRepository) {
 		const at = place.repository as string;
+		// From a worktree: its folder may be missing where the new branch starts.
+		if (create !== null && place.root !== at)
+			await needsFolder(run, place, await run(["rev-parse", "HEAD"], { at }), (await branchAt(run, at)) || "HEAD");
 		if (create !== null)
 			return {
 				root: at,
@@ -291,6 +298,9 @@ export async function rename(run: Run, from: string, to: string): Promise<void> 
 export async function mayRemove(run: Run, place: Place): Promise<void> {
 	if (!place.linked) throw refused(messages.message("notAWorktree"));
 	if (place.repository === undefined) throw refused(messages.message("bareBack"));
+	// Git deletes a worktree inside this one with it, whatever work it holds, when its folder is ignored here.
+	const inside = place.worktrees.find((path) => path.startsWith(`${place.root}/`));
+	if (inside !== undefined) throw refused(messages.message("nested", inside));
 	if ((await branchAt(run, place.root)) === "") throw refused(messages.message("detachedLoss"));
 	const changed = (await run(["status", "--porcelain", "--untracked-files=normal"], { at: place.root }))
 		.split("\n")

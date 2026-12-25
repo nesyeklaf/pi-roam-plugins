@@ -43,7 +43,7 @@ import {
 	reachMachine,
 } from "@earendil-works/pi-roam/v1/server/environments";
 import { AgentKind, SessionControl } from "@earendil-works/pi-roam/v1/sessions";
-import { GitError, look, mayRemove, placeIn, planFor, type Run, removeWorktree, rename } from "./git.ts";
+import { GitError, isAt, look, mayRemove, placeIn, planFor, type Run, removeWorktree, rename } from "./git.ts";
 import { Checkout, type Choice, Draft, messages, Repository, type Status, type Work } from "./plugin.ts";
 import { LiveSessions, othersIn } from "./sessions.ts";
 import { Store, serveStore } from "./store.ts";
@@ -412,7 +412,12 @@ function workOf(self: Pick<Parameters<Parameters<typeof contribute>[2]>[0], "get
 			const plan = await planFor(git, place, choice);
 			if (plan.switches)
 				await nobodyIn(plan.root, place.worktrees, machine, location, session, when === "start", ctx);
-			await plan.run();
+			try {
+				await plan.run();
+			} catch (error) {
+				if (await isAt(git, choice.branch, plan.root).catch(() => false)) await ran();
+				throw error;
+			}
 			await ran();
 			const folder = `${plan.root}/${place.prefix}`.replace(/\/$/, "");
 			const target = await placedFolder(machine.env, folder, ctx);
@@ -440,7 +445,10 @@ function workOf(self: Pick<Parameters<Parameters<typeof contribute>[2]>[0], "get
 			try {
 				await removeWorktree(gitOn(machine, folder, ctx), place);
 			} catch (error) {
-				if ((await placedFolder(machine.env, location.folder, ctx)).ok) await move(session, location, ctx);
+				// An open file can stop Windows halfway: what is left is no checkout any more, and no place to work.
+				const left = await placeIn(gitOn(machine, location.folder, ctx)).catch(() => undefined);
+				if (left?.root !== place.root) throw refuse(messages.message("leftover", place.root));
+				await move(session, location, ctx);
 				throw error;
 			}
 		});

@@ -11,10 +11,12 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { Project } from "@earendil-works/pi-roam/v1/coding";
 import { makeWorkspace, Things } from "@earendil-works/pi-roam/v1/server";
+import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import {
 	BROWSER_SKIP,
 	callAnswer,
 	DESKTOP,
+	ids,
 	openPage,
 	owner,
 	TEST_MODEL_PROVIDER,
@@ -60,11 +62,11 @@ async function kit(turns: number, ran: typeof RAN, ctx: Context) {
 			).workspace;
 		}, ctx);
 	const project = await make("App", "app");
-	await server.host.root(async (root) => {
+	const provider = await server.host.root(async (root) => {
 		const things = await root.get(Things, {});
 		const workspace = await things.pi({}, root);
 		const script = Array.from({ length: turns }, (_, at) => [ran, `Answer ${at + 1}.`]).flat();
-		await testModelProvider(server, { by: as, workspace, script }, ctx);
+		return testModelProvider(server, { by: as, workspace, script }, ctx);
 	}, ctx);
 	/** Clicks once the element stays where it is: the panel moves when what it holds changes. */
 	const click = async (selector: string) => {
@@ -85,6 +87,7 @@ async function kit(turns: number, ran: typeof RAN, ctx: Context) {
 		page,
 		browser,
 		server,
+		provider,
 		project,
 		make,
 		seen,
@@ -382,11 +385,44 @@ story("never runs in another folder when the page closes right after sending", 1
 	assert.equal(own.ran("app"), "");
 	await own.page.open(`/at/w/${id}?app=pi.coding.app`);
 	// The choice arrived in time, or the session asks for it.
-	await own.browser.wait(
-		`document.querySelector('${PANEL} [data-branches-waiting="ask"]') || document.querySelector("[data-transcript]")?.innerText.includes("Answer 1.")`,
-	);
+	const decided = `document.querySelector('${PANEL} [data-branches-waiting="ask"]') || document.querySelector("[data-transcript]")?.innerText.includes("Answer 1.")`;
+	const empty = `document.querySelector("[data-transcript]")?.innerText.trim() === "Start of conversation"`;
+	await own.browser.wait(`${decided} || ${empty}`);
+	// Pi Roam keeps a message in its page until it is delivered: this one went with the page. The next one is asked about.
+	if (await own.browser.evaluate(`!(${decided}) && ${empty}`)) {
+		await sleep(1000, ctx);
+		if (await own.browser.evaluate(`!(${decided}) && ${empty}`)) await own.send(FOOT);
+	}
+	await own.browser.wait(decided);
 	if (await own.browser.evaluate(`!!document.querySelector('${PANEL} [data-branches-waiting="ask"]')`))
 		await own.press('[data-branches-settle="choice"]');
+	await own.answered(1);
+	assert.equal(own.ran("app-feat-x"), "feat/x\n");
+	assert.equal(own.ran("app"), "");
+	own.clean();
+});
+
+story("asks in a session whose first message was lost with its page", 1, async (own, ctx) => {
+	const { server, page, project, provider } = own;
+	await own.start();
+	await own.choose(START, "worktree", "feat/x", true);
+	await own.chip(START, "feat/x", "chosen");
+	await page.open("about:blank").catch(() => {});
+	// What such a page leaves behind: the session it made, without a message.
+	const session = await server.host.root(async (root) => {
+		const things = await root.get(Things, {});
+		const by = { kind: "person", person: page.as.person } as const;
+		const input = { model: { provider, model: ids.model("faux-1"), thinking: "off" } } as const;
+		return (await makeWorkspace(things, SessionWorkspace, { workspace: project, name: "One", by, input }, root))
+			.workspace;
+	}, ctx);
+	await page.open(`/at/w/${session}?app=pi.coding.app`);
+	await own.chip(FOOT, "main");
+	await own.send(FOOT);
+	await own.seen(`${PANEL} [data-branches-waiting="ask"]`);
+	await sleep(1000, ctx);
+	assert.equal(own.ran("app"), "");
+	await own.press('[data-branches-settle="choice"]');
 	await own.answered(1);
 	assert.equal(own.ran("app-feat-x"), "feat/x\n");
 	assert.equal(own.ran("app"), "");
@@ -396,11 +432,16 @@ story("never runs in another folder when the page closes right after sending", 1
 story("starts as before outside a Git repository", 1, async (own) => {
 	own.repo.write("plain/a.txt", "a\n");
 	const plain = await own.make("Plain", "plain");
+	await own.browser.evaluate(`void (() => {
+		window.chips = 0;
+		new MutationObserver(() => { if (document.querySelector("[data-branches]")) window.chips++; }).observe(document, { childList: true, subtree: true });
+	})()`);
 	await own.browser.click(`[data-coding-row="${plain}"]`);
 	await own.browser.wait("document.body.innerText.includes('Change folder')");
 	await own.send(START);
 	await own.answered(1);
-	assert.ok(await own.browser.evaluate("!document.querySelector('[data-branches]')"));
+	// Not even for a moment: the buttons beside it would move.
+	assert.equal(await own.browser.evaluate("window.chips"), 0);
 	assert.ok(existsSync(own.repo.at("plain/ran-here.txt")));
 	own.clean();
 });

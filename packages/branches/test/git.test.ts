@@ -241,3 +241,24 @@ it("offers only worktrees of a bare repository", async () => {
 	await assert.rejects(mayRemove(run, await place(run)), refusedWith("bareBack"));
 	assert.equal(await apply(make("worktree", "x", { name: "main", remote: "" }), run), repo.at("bare-x"));
 });
+
+it("keeps a worktree that holds another one, whose work Git would delete", async () => {
+	repo.write("app/.gitignore", ".env\n.trees/\n");
+	repo.commit("app", "ignore");
+	repo.git("app", "push", "-q", "origin", "main");
+	await apply(make("worktree", "outer"));
+	repo.git("app-outer", "worktree", "add", "-q", "-b", "inner", repo.at("app-outer/.trees/inner"));
+	repo.write("app-outer/.trees/inner/a.txt", "uncommitted\n");
+	const run = repo.run("app-outer");
+	await assert.rejects(mayRemove(run, await place(run)), refusedWith("nested"));
+	assert.equal(readFileSync(repo.at("app-outer/.trees/inner/a.txt"), "utf8"), "uncommitted\n");
+});
+
+it("does not switch the repository folder to a commit without the session's folder", async () => {
+	await apply(make("worktree", "one"));
+	repo.write("app-one/pkg/x.txt", "x\n");
+	repo.commit("app-one", "package");
+	await assert.rejects(plan(make("repository", "two"), repo.run("app-one/pkg")), refusedWith("noFolder"));
+	assert.equal(branch("app"), "main");
+	assert.equal(repo.git("app", "branch", "--list", "two"), "");
+});

@@ -32,7 +32,7 @@ export function BranchButton({ where }: ComposerButtonProps) {
 
 type Found =
 	| { readonly kind: "loading" }
-	/** No repository, or none this person may see: the button stays away. */
+	/** No repository known here, or none this person may see: the button stays away. */
 	| { readonly kind: "none" }
 	| { readonly kind: "failed"; readonly why: string }
 	| { readonly kind: "ready"; readonly look: Look };
@@ -77,7 +77,9 @@ function useRepository(workspace: Parameters<typeof sessionOf>[0] | undefined, a
 			? { kind: "none" }
 			: answer?.of === of
 				? answer.found
-				: { kind: "loading" };
+				: // Shown while it loads only in place of another repository: outside one it would come, push its neighbours
+					// aside and go again.
+					{ kind: answer?.found.kind === "ready" ? "loading" : "none" };
 	return { found, again };
 }
 
