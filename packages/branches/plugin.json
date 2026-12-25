@@ -1,0 +1,8 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "roamkit.branches",
+	"version": "0.1.0",
+	"title": "Branches",
+	"description": "Choose a branch or worktree when you start a session, and switch, rename or remove it later.",
+	"requires": ["pi.environments", "pi.files", "pi.harness", "pi.sessions", "pi.transcript"]
+}
