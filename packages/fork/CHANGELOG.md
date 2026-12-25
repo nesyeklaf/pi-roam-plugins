@@ -1,5 +1,17 @@
 # Fork from here
 
+## [0.3.0]
+
+### Minor Changes
+
+- ef36193: Change the plugin ID to `roamkit.<name>`. Pi Roam treats this as a new plugin: turn it off again wherever you had turned it off, and remove the old source if both are listed.
+
+### Patch Changes
+
+- 39bdf07: Keep Fork from here and Edit message in sight while an agent works. They are dimmed until it finishes and say why. Before, they disappeared.
+- 13faa6a: Clarify installation and update instructions. The guides now show what happens to shared conversations, files and access when you use each plugin. No runtime changes.
+- 3b20cec: Place Fork and Edit side by side below the right edge of your prompt. If you install only one plugin, its button sits at the right edge. Actions on Pi's replies stay in place.
+
 ## [0.2.1]
 
 ### Patch Changes

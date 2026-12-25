@@ -1,5 +1,16 @@
 # Copy session link
 
+## [0.2.0]
+
+### Minor Changes
+
+- ef36193: Change the plugin ID to `roamkit.<name>`. Pi Roam treats this as a new plugin: turn it off again wherever you had turned it off, and remove the old source if both are listed.
+
+### Patch Changes
+
+- 13faa6a: Clarify installation and update instructions. The guides now show what happens to shared conversations, files and access when you use each plugin. No runtime changes.
+- 3b20cec: Show how to copy a session link in a short animated README demo.
+
 ## [0.1.2]
 
 ### Patch Changes
