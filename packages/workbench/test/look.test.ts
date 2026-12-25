@@ -159,6 +159,41 @@ it("draws the design's values, from this server alone", options, async () => {
 		assert.equal(await browser.evaluate(row), "rgb(42, 43, 49)");
 		const send = "[data-main-foot] [data-composer-send]";
 		assert.deepEqual(await style(send, "", "backgroundColor", "opacity"), ["rgb(48, 49, 55)", "1"]);
+		// The box turns the tile's grey under the pointer, so the tile has to change with it.
+		const field = await browser.box("[data-main-foot] [data-composer-field]");
+		await browser.call("Input.dispatchMouseEvent", { type: "mouseMoved", x: field.x + 40, y: field.y + 20 });
+		await browser.wait(`getComputedStyle(document.querySelector("${send}")).backgroundColor === "rgb(58, 60, 67)"`);
+		const [box] = (await style("[data-main-foot] [data-composer-field]", "", "backgroundColor")) as string[];
+		assert.notEqual(box, "rgb(58, 60, 67)");
+		await browser.call("Input.dispatchMouseEvent", { type: "mouseMoved", x: 720, y: 5 });
+
+		// Parts this answer doesn't have, and Stop, which only a working agent shows.
+		const parts = await browser.evaluate(`(() => {
+			const color = (element) => getComputedStyle(element).color;
+			const prose = document.querySelector("[data-transcript-markdown] p").parentElement;
+			const made = prose.appendChild(document.createElement("div"));
+			made.innerHTML = '<strong>a</strong><a><strong>b</strong></a><table><th>c</th></table>';
+			// The page's policy drops a style attribute in markup.
+			made.querySelector("a").style.color = "rgb(1, 2, 3)";
+			const stop = document.body.appendChild(document.createElement("button"));
+			stop.dataset.composerStop = "";
+			const [strong, linked] = made.querySelectorAll("strong");
+			const colors = {
+				strong: color(strong),
+				linked: color(linked),
+				head: color(made.querySelector("th")),
+				stop: [getComputedStyle(stop).backgroundColor, color(stop)],
+			};
+			made.remove();
+			stop.remove();
+			return colors;
+		})()`);
+		assert.deepEqual(parts, {
+			strong: DARK.text,
+			linked: "rgb(1, 2, 3)",
+			head: DARK.text,
+			stop: [DARK.text, DARK.pane],
+		});
 		await browser.type("[data-main-foot] [data-message]", "Next");
 		await browser.wait(`!document.querySelector("${send}").disabled`);
 		assert.deepEqual(await style(send, "", "backgroundColor", "color"), [DARK.text, DARK.pane]);
@@ -306,9 +341,11 @@ it("stays dark whatever the device and the person ask for, and lets Themes win",
 				element.setAttribute(name, value);
 				return element;
 			});
-			const own = [document.querySelector("[data-pane-body]"), document.querySelector("[data-pane-tab][data-active]"), ...made]
+			const shown = ["[data-pane-body]", "[data-pane-tab][data-active]", "[data-transcript-markdown] p", "[data-coding-sidebar] li:has([aria-current=page])", "[data-composer-send]"];
+			const own = [...shown.map((selector) => document.querySelector(selector)), ...made]
 				.flatMap((element) => names.map((name) => [name, getComputedStyle(element).getPropertyValue(name)]))
-				.filter(([, value]) => value !== "rgb(1, 2, 3)");
+				// Send clears the hover fills laid over its own.
+				.filter(([, value]) => value !== "rgb(1, 2, 3)" && value !== "transparent");
 			for (const element of made) element.remove();
 			root.removeAttribute("style");
 			delete root.dataset.piTheme;
@@ -342,6 +379,12 @@ it("fits a phone", options, async () => {
 		await show();
 		const pane = "getComputedStyle(document.querySelector('[data-coding-strip-body]')).backgroundColor";
 		assert.equal(await browser.evaluate(pane), DARK.pane);
+		const weight = (selector: string) =>
+			browser.evaluate(`getComputedStyle(document.querySelector(${JSON.stringify(selector)})).fontWeight`);
+		assert.equal(
+			await weight("[data-coding-chip][data-active] [role=tab], [data-coding-chip][data-active][role=tab]"),
+			"600",
+		);
 		// The page never scrolls as a whole, so a control past the edge has to be looked for.
 		const outside = `[...document.querySelectorAll("button, a, input, [role=tab], [contenteditable]")]
 			.filter((control) => control.checkVisibility({ opacityProperty: true, visibilityProperty: true }))
@@ -353,6 +396,10 @@ it("fits a phone", options, async () => {
 		// iOS zooms into a field with smaller text.
 		const field = "Number.parseFloat(getComputedStyle(document.querySelector('[data-composer-field]')).fontSize)";
 		assert.ok(((await browser.evaluate(field)) as number) >= 16);
+		await browser.click("[data-coding-rail-open]");
+		const row = '[data-coding-drawer-kept] [data-coding-row][aria-current="page"]';
+		await browser.wait(`document.querySelector('${row}')`);
+		assert.equal(await weight(row), "600");
 		assert.deepEqual(browser.errors, []);
 	} finally {
 		await close(BACKGROUND_CONTEXT);

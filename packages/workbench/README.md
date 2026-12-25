@@ -16,7 +16,7 @@ Install it and reload the page. There is nothing to set. Workbench is dark only:
 | Red | A step failed, or removed lines |
 | Green | Added lines |
 
-If you use the [Themes](https://github.com/rcarmo/pi-roam-plugins) plugin, a palette other than **Default** keeps its own colours. Workbench then adds only the type, the radii and the gaps. With **Default**, your accent tint colours buttons and links as before.
+If you use the [Themes](https://github.com/rcarmo/pi-roam-plugins) plugin, a palette other than **Default** keeps its own colours. Workbench then adds only the type, the radii, the gaps and a filled Send button. With **Default**, your accent tint colours buttons and links as before.
 
 To get the old look back, turn Workbench off in **Plugins** and reload.
 

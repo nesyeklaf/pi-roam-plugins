@@ -100,7 +100,7 @@
 	--semantic-color-text-primary: var(--workbench-prose);
 }
 
-[data-transcript-markdown] :is(h1, h2, h3, h4, h5, h6, strong, th) {
+[data-transcript-markdown] :is(h1, h2, h3, h4, h5, h6, strong:not(a *), th) {
 	--semantic-color-text-primary: var(--workbench-ink);
 	color: var(--workbench-ink);
 }
@@ -128,6 +128,12 @@
 	background: var(--workbench-send-idle);
 	color: var(--semantic-color-text-secondary);
 	opacity: 1;
+}
+
+/* The message box takes the empty tile's grey while the pointer is over it: there the tile goes a step up. */
+[data-composer-field]:hover [data-composer-send][data-composer-send]:disabled {
+	background: var(--semantic-color-background-fill-secondary-active);
+	color: var(--semantic-color-text-on-secondary-fill);
 }
 
 /* The end of a file's card, its diff or its header while closed, keeps to the card's round corners. */
@@ -206,8 +212,8 @@
 [data-pane-tab][data-active] [role="tab"][role="tab"],
 [data-coding-chip][data-active] [role="tab"][role="tab"],
 [data-coding-chip][data-active][role="tab"],
-[data-coding-sidebar] [data-coding-row][aria-current="page"],
-[data-coding-drawer-kept] [data-coding-row][aria-current="page"] {
+[data-coding-sidebar] [data-coding-row][data-coding-row][aria-current="page"],
+[data-coding-drawer-kept] [data-coding-row][data-coding-row][aria-current="page"] {
 	font-weight: 600;
 }
 
