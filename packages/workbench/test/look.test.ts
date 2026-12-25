@@ -346,6 +346,12 @@ it("stays dark whatever the device and the person ask for, and lets Themes win",
 				.flatMap((element) => names.map((name) => [name, getComputedStyle(element).getPropertyValue(name)]))
 				// Send clears the hover fills laid over its own.
 				.filter(([, value]) => value !== "rgb(1, 2, 3)" && value !== "transparent");
+			// The empty Send tile reads a variable of Workbench's own, so its drawn colour is what counts.
+			const send = document.querySelector("[data-main-foot] [data-composer-send]");
+			send.style.transition = "none";
+			const tile = getComputedStyle(send).backgroundColor;
+			if (tile !== "rgb(1, 2, 3)") own.push(["the Send tile", tile]);
+			send.removeAttribute("style");
 			for (const element of made) element.remove();
 			root.removeAttribute("style");
 			delete root.dataset.piTheme;
