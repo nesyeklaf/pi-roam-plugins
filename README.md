@@ -114,6 +114,6 @@ I maintain two hard forks of David Gasquez’s plugins so I can develop new feat
 - **Fork from here** is based on [Duplicate Session](https://github.com/davidgasquez/dotfiles/tree/a8b052b9e5728ee83f5f143e302048e433b98649/modules/agents/pi-roam/plugins/duplicate-session).
 - **Edit Message** is based on [the original Edit Message](https://github.com/davidgasquez/dotfiles/tree/0374c64bf7b6ba85344e46a53b08052a5b47ae10/modules/agents/pi-roam/plugins/edit-message).
 
-**Copy session link**, **Model Picker** and **Workbench** are original plugins by nesyeklaf. Workbench includes the [IBM Plex](https://github.com/IBM/plex) fonts under the [SIL Open Font License](https://github.com/nesyeklaf/pi-roam-plugins/blob/main/packages/workbench/fonts/OFL-sans.txt). **Pi Context** ports nesyeklaf's [CLI extension](https://github.com/nesyeklaf/pi-context/tree/98942ed).
+**Copy session link**, **Model Picker** and **Workbench** are original plugins by nesyeklaf. Workbench includes the [IBM Plex](https://github.com/IBM/plex) fonts under the [SIL Open Font License](https://github.com/nesyeklaf/pi-roam-plugins/blob/main/packages/workbench/fonts/OFL-sans.txt).
 
 [MIT license](https://github.com/nesyeklaf/pi-roam-plugins/blob/main/LICENSE).
