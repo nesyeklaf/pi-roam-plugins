@@ -88,10 +88,12 @@ export const messages = branches.messages({
 			`Git lists a worktree at ${folder}, but the folder is gone. Run "git worktree prune", then try again.`,
 		notAWorktree: "This is the repository folder, not a worktree.",
 		nested: (folder: string) => `Another worktree is inside this one: ${folder}. Remove or move it first.`,
+		unfinished: (folder: string) =>
+			`Git stopped before the worktree at ${folder} was complete. Delete it with "git worktree remove -f -f", then try again.`,
+		slow: (command: string) => `"git ${command}" took too long and was stopped.`,
 		repositoryInside: (folder: string) =>
 			`Another repository is inside this worktree: ${folder}. Its work would be deleted. Remove or move it first.`,
-		linkOut: (link: string) =>
-			`The link ${link} leads out of this worktree. Git would delete the files behind it. Remove the link first.`,
+		linkOut: (link: string) => `Git would delete the files behind the link ${link}. Remove the link first.`,
 		hiddenEdits: (file: string) =>
 			`Git was told to ignore changes to "${file}", so they could be lost. Run "git update-index --no-skip-worktree --no-assume-unchanged" on the file first.`,
 		leftover: (folder: string) =>
@@ -174,10 +176,13 @@ export const messages = branches.messages({
 		notAWorktree: "Das ist der Repository-Ordner, kein Worktree.",
 		nested: (folder: string) =>
 			`In diesem Worktree liegt ein weiterer: ${folder}. Entferne oder verschiebe ihn zuerst.`,
+		unfinished: (folder: string) =>
+			`Git wurde beendet, bevor der Worktree unter ${folder} fertig war. Lösche ihn mit „git worktree remove -f -f“ und versuche es erneut.`,
+		slow: (command: string) => `„git ${command}“ hat zu lange gedauert und wurde beendet.`,
 		repositoryInside: (folder: string) =>
 			`In diesem Worktree liegt ein anderes Repository: ${folder}. Dessen Arbeit würde gelöscht. Entferne oder verschiebe es zuerst.`,
 		linkOut: (link: string) =>
-			`Die Verknüpfung ${link} führt aus diesem Worktree hinaus. Git würde die Dateien dahinter löschen. Entferne zuerst die Verknüpfung.`,
+			`Git würde die Dateien hinter der Verknüpfung ${link} löschen. Entferne zuerst die Verknüpfung.`,
 		hiddenEdits: (file: string) =>
 			`Git soll Änderungen an „${file}“ ignorieren, deshalb könnten sie verloren gehen. Führe zuerst „git update-index --no-skip-worktree --no-assume-unchanged“ für die Datei aus.`,
 		leftover: (folder: string) =>

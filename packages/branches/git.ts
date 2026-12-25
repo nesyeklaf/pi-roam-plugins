@@ -175,6 +175,10 @@ export async function planFor(run: Run, place: Place, choice: Choice): Promise<P
 	}
 
 	if (create === null && local && local.path !== "") {
+		// Git holds a worktree by this lock while it fills it. One it was stopped in lacks files that then look deleted.
+		const listed = (await run(["worktree", "list", "--porcelain"])).split("\n\n");
+		if (listed.some((each) => each.startsWith(`worktree ${local.path}\n`) && /^locked initializing$/m.test(each)))
+			throw refused(messages.message("unfinished", local.path));
 		await needsFolder(run, place, `${HEADS}${branch}`, branch);
 		return { root: local.path, switches: false, run: async () => {} };
 	}

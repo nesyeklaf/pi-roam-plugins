@@ -279,3 +279,12 @@ it("does not switch away from commits no branch has", async () => {
 	assert.equal(head("app", "kept"), work);
 	await apply(open("repository", "other"));
 });
+
+it("does not open a worktree Git was stopped in before it was complete", async () => {
+	await apply(make("worktree", "one"));
+	// What `git worktree add` leaves when it is killed.
+	repo.write("app/.git/worktrees/app-one/locked", "initializing");
+	await assert.rejects(plan(open("worktree", "one")), refusedWith("unfinished"));
+	repo.write("app/.git/worktrees/app-one/locked", "on a stick");
+	assert.equal(await apply(open("worktree", "one")), repo.at("app-one"));
+});

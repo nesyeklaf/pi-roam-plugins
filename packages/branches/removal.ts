@@ -18,7 +18,8 @@ const AT_ONCE = 32;
 export async function losesNothing(run: Run, files: Files, root: string, context: Context): Promise<readonly string[]> {
 	const tracked = await noHiddenEdits(run, files, root, context);
 	const links: string[] = [];
-	const windows = /^[a-z]:/i.test(root);
+	// `C:/…`, or `//server/share/…` on a network.
+	const windows = /^([a-z]:|\/\/)/i.test(root);
 	const home = await files.canonicalPath(root, context);
 	if (!home.ok) throw new GitError(home.error.message);
 
@@ -39,8 +40,11 @@ export async function losesNothing(run: Run, files: Files, root: string, context
 							throw refused(messages.message("repositoryInside", folder));
 						if (kind === "directory") deeper.push(path);
 						else if (kind === "symlink" && windows) {
-							// One Git tracks is a real symbolic link, which it deletes without following.
-							if (tracked.has(path.slice(root.length + 1).replaceAll("\\", "/"))) continue;
+							const own = path.slice(root.length + 1).replaceAll("\\", "/");
+							// A real symbolic link, which Git deletes without following it.
+							if (tracked.links.has(own)) continue;
+							// In place of a tracked folder: without the link Git would miss its files and stop.
+							if (tracked.folders.has(own)) throw refused(messages.message("linkOut", path));
 							await staysInside(files, home.value, path, context);
 							links.push(path);
 						}
@@ -55,9 +59,11 @@ export async function losesNothing(run: Run, files: Files, root: string, context
 /** Deletes `links`, not what is behind them. A locked worktree keeps them, as Git will refuse to remove it. */
 export async function unlink(run: Run, files: Files, root: string, links: readonly string[], context: Context) {
 	if (links.length === 0) return;
-	const worktrees = (await run(["worktree", "list", "--porcelain"])).split("\n\n");
-	const own = worktrees.find((each) => each.startsWith(`worktree ${root}\n`));
-	if (own === undefined || /^locked/m.test(own)) return;
+	const lock = await files.exists(
+		await run(["rev-parse", "--path-format=absolute", "--git-path", "locked"], { at: root }),
+		context,
+	);
+	if (!lock.ok || lock.value) return;
 	for (const link of links) {
 		const gone = await files.remove(link, { recursive: false, force: true }, context);
 		if (!gone.ok) throw new GitError(gone.error.message);
@@ -71,18 +77,27 @@ async function staysInside(files: Files, home: string, link: string, context: Co
 	throw refused(messages.message("linkOut", link));
 }
 
-/**
- * Refuses while a file is there that Git was told not to look at (`--skip-worktree`, `--assume-unchanged`). Answers
- * the files Git tracks.
- */
-async function noHiddenEdits(run: Run, files: Files, root: string, context: Context) {
-	const listed = (await run(["ls-files", "-v", "-z"], { at: root })).split("\0");
-	for (const entry of listed) {
+/** What Git tracks in the worktree: its symbolic links, and the folders above its files, by path. */
+type Tracked = { readonly links: ReadonlySet<string>; readonly folders: ReadonlySet<string> };
+
+/** Refuses while a file is there that Git was told not to look at (`--skip-worktree`, `--assume-unchanged`). */
+async function noHiddenEdits(run: Run, files: Files, root: string, context: Context): Promise<Tracked> {
+	const links = new Set<string>();
+	const folders = new Set<string>();
+	for (const entry of (await run(["ls-files", "-v", "-s", "-z"], { at: root })).split("\0")) {
+		// `<tag> <mode> <object> <stage><tab><path>`
+		const [, tag = "", mode, file = ""] = /^(\S) (\d+) \S+ \d\t(.*)$/s.exec(entry) ?? [];
+		if (mode === "120000") links.add(file);
+		for (
+			let at = file.lastIndexOf("/");
+			at > 0 && !folders.has(file.slice(0, at));
+			at = file.lastIndexOf("/", at - 1)
+		)
+			folders.add(file.slice(0, at));
 		// "S": left out of a sparse checkout, so usually not there; a lowercase letter: assumed unchanged.
-		if (!/^[a-zS] /.test(entry)) continue;
-		const file = entry.slice(2);
+		if (!/[a-zS]/.test(tag)) continue;
 		const there = await files.exists(`${root}/${file}`, context);
 		if (!there.ok || there.value) throw refused(messages.message("hiddenEdits", file));
 	}
-	return new Set(listed.map((entry) => entry.slice(2)));
+	return { links, folders };
 }

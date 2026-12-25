@@ -35,6 +35,8 @@ export function repository() {
 	};
 	git("", "init", "-q", "--bare", "-b", "main", "origin.git");
 	git("", "init", "-q", "-b", "main", "app");
+	// The server runs Git with the settings of this machine: both must read the files alike.
+	git("app", "config", "core.autocrlf", "false");
 	write("app/a.txt", "one\n");
 	write("app/apps/web/b.txt", "web\n");
 	write("app/.gitignore", ".env\n");

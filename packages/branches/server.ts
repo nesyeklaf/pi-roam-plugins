@@ -1,6 +1,7 @@
 import {
 	type Admit,
 	allow,
+	awaitWithContext,
 	BACKGROUND_CONTEXT,
 	type Context,
 	type Ctx,
@@ -19,6 +20,7 @@ import {
 	type SessionId,
 	until,
 	Workspace,
+	withAbortSignal,
 	withCancel,
 	withTicks,
 } from "@earendil-works/pi-roam/v1";
@@ -51,10 +53,13 @@ import { Store, serveStore } from "./store.ts";
 
 type Root = Ctx<PiRoamPrincipal>;
 
-const QUICK_MS = 30_000;
+/** In seconds, as `exec` takes them. */
+const QUICK_S = 30;
 /** Fetching and checking out a large repository. */
-const SLOW_MS = 15 * 60_000;
-const OUTPUT_MAX = 8_000_000;
+const SLOW_S = 15 * 60;
+/** Room for the names of about half a million files. */
+const OUTPUT_MAX = 64_000_000;
+const ANSWERS_MS = 60_000;
 
 /** Git on `host` in `folder`: the program itself, never a shell, and never waiting for someone to type. */
 function gitOn(host: MachineHost, folder: string, context: Context): Run {
@@ -66,7 +71,7 @@ function gitOn(host: MachineHost, folder: string, context: Context): Run {
 			["git", "--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "color.ui=false", ...args],
 			{
 				cwd: at,
-				timeout: slow ? SLOW_MS : QUICK_MS,
+				timeout: slow ? SLOW_S : QUICK_S,
 				env: {
 					GIT_TERMINAL_PROMPT: "0",
 					GCM_INTERACTIVE: "never",
@@ -86,7 +91,8 @@ function gitOn(host: MachineHost, folder: string, context: Context): Run {
 		);
 		if (!result.ok) {
 			context.abortSignal?.throwIfAborted();
-			throw new GitError(result.error.code === "timeout" ? `git ${args[0]} took too long.` : result.error.message);
+			if (result.error.code === "timeout") throw refuse(messages.message("slow", args[0] ?? ""));
+			throw new GitError(result.error.message);
 		}
 		if (result.value.exitCode !== 0) throw new GitError(wordsOf(said) || `git ${args[0]} failed.`);
 		return out.replace(/\n$/, "");
@@ -520,7 +526,8 @@ function workOf(self: Pick<Parameters<Parameters<typeof contribute>[2]>[0], "get
 			let after: Status = before;
 			try {
 				// Asked once new requests wait: none can slip in between.
-				if (await agentsRun(session, ctx)) throw refuse(messages.message("ownAgent"));
+				const answers = withAbortSignal(AbortSignal.timeout(ANSWERS_MS), ctx);
+				if (await awaitWithContext(agentsRun(session, ctx), answers)) throw refuse(messages.message("ownAgent"));
 				await work(location, ctx);
 				after = { kind: "done", at: Date.now() as EpochMs };
 				return null;

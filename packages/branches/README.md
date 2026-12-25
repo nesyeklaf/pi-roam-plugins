@@ -66,12 +66,13 @@ The plugin replaces the component behind **Change location…** because only tha
 
 ## Limits
 
-- **Removing a worktree deletes its ignored files**, such as `.env`. The plugin asks first and names the folder. It refuses while there are uncommitted or untracked files, while no branch is checked out, or while another session uses the folder. It also refuses while another worktree or repository is inside, while Git was told to ignore changes to a file (`--skip-worktree`, `--assume-unchanged`), and on Windows while a link leads out of the worktree, because Git would delete the files behind it. The branch stays.
+- **Removing a worktree deletes its ignored files**, such as `.env`. The plugin asks first and names the folder. It refuses while there are uncommitted or untracked files, while no branch is checked out, or while another session uses the folder. It also refuses while another worktree or repository is inside, while Git was told to ignore changes to a file (`--skip-worktree`, `--assume-unchanged`), and on Windows while a link leads out of the worktree or stands in for one of its folders, because Git would delete the files behind it. The branch stays.
 - A new worktree does not contain ignored files, so a project may need its `.env` or dependencies again.
 - Inside a session, you can change the branch only while its agent and its subagents are idle. The plugin also refuses to switch the repository folder while another session uses it.
 - The plugin knows about sessions on this Pi, not about your editor or terminal. On Windows, an open file can stop Git halfway through a removal. The session then continues in the repository folder. Close the program and delete the rest of the old folder yourself.
 - Renaming changes only the local branch. The folder and the branch on the remote keep their names.
 - If Pi Roam restarts while Git runs, the session asks again. If Git had already created the branch, choose it from the list instead of trying again.
+- The plugin stops Git after 30 seconds, or after 15 minutes when it fetches or writes a checkout. The session then asks again.
 - `feat/a` and `feat-a` would use the same folder. Git refuses the second one.
 
 ## Development

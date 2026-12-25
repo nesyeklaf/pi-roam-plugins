@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync } from "node:fs";
 import { it } from "node:test";
 import {
 	BACKGROUND_CONTEXT,
@@ -74,13 +74,30 @@ async function started(ctx: Context) {
 		async restart() {
 			server = await server.restart(ctx);
 		},
-		session: () =>
+		/** A session of the project, or of one for `folder`. */
+		session: (folder?: string) =>
 			asServer(async (root) => {
 				const things = await root.get(Things, {});
+				const at =
+					folder === undefined
+						? project
+						: (
+								await makeWorkspace(
+									things,
+									Project,
+									{
+										workspace: await things.pi({}, root),
+										name: "Other",
+										by,
+										input: { folder: folder as FolderPath },
+									},
+									root,
+								)
+							).workspace;
 				const made = await makeWorkspace(
 					things,
 					SessionWorkspace,
-					{ workspace: project, name: "One", by, input: {} },
+					{ workspace: at, name: "One", by, input: {} },
 					root,
 				);
 				return sessionOf(made.workspace);
@@ -388,6 +405,65 @@ story("removes no worktree with work in it that Git does not see", async (kit) =
 	assert.equal(existsSync(repo.at("app-one")), false);
 	assert.equal(readFileSync(repo.at("outside/keep.txt"), "utf8"), "keep\n");
 });
+
+story("stops a Git that hangs, and lets the session go on", async (kit) => {
+	const { repo } = kit;
+	const session = await kit.session();
+	repo.write("app/.git/hooks/reference-transaction", "#!/bin/sh\nexec sleep 50\n");
+	chmodSync(repo.at("app/.git/hooks/reference-transaction"), 0o755);
+	await kit.as(kit.me, async (root) => {
+		const own = await configure(session, root);
+		const before = Date.now();
+		assert.equal(await refusal(own.rename({ from: "main", to: "other" }, root)), "slow");
+		assert.ok(Date.now() - before < 45_000);
+	});
+	assert.equal(repo.git("app", "branch", "--show-current"), "main");
+});
+
+/** The same folder through Windows' own network share, where this machine has one. */
+const shared = (path: string) => `\\\\localhost\\${path[0]}$${path.slice(2).replaceAll("/", "\\")}`;
+
+if (process.platform === "win32")
+	story("deletes nothing behind a junction in place of a submodule, a folder or on a network path", async (kit) => {
+		const { repo } = kit;
+		repo.git("app", "update-index", "--add", "--cacheinfo", `160000,${repo.git("app", "rev-parse", "HEAD")},sub`);
+		repo.git("app", "commit", "-q", "-m", "submodule");
+		repo.git("app", "push", "-q", "origin", "main");
+		repo.write("app/.git/info/exclude", "links/\n");
+		repo.write("outside/keep.txt", "keep\n");
+		const kept = () => assert.equal(readFileSync(repo.at("outside/keep.txt"), "utf8"), "keep\n");
+		const session = await kit.session();
+		await kit.as(kit.me, async (root) => {
+			const own = await configure(session, root);
+			await own.change(make("one"), root);
+			rmSync(repo.at("app-one/sub"), { recursive: true });
+			symlinkSync(repo.at("outside"), repo.at("app-one/sub"), "junction");
+			assert.equal(repo.git("app-one", "status", "--porcelain"), "");
+			assert.equal(await refusal(own.remove(root)), "linkOut");
+			kept();
+			rmSync(repo.at("app-one/sub"));
+			mkdirSync(repo.at("app-one/sub"));
+
+			// The files of a tracked folder, moved to an ignored one and linked back.
+			mkdirSync(repo.at("app-one/links"));
+			renameSync(repo.at("app-one/apps"), repo.at("app-one/links/apps"));
+			symlinkSync(repo.at("app-one/links/apps"), repo.at("app-one/apps"), "junction");
+			assert.equal(repo.git("app-one", "status", "--porcelain"), "");
+			assert.equal(await refusal(own.remove(root)), "linkOut");
+			assert.ok(existsSync(repo.at("app-one/apps/web/b.txt")));
+		});
+		if (!existsSync(shared(repo.at("app")))) return;
+		const network = await kit.session(shared(repo.at("app")));
+		await kit.as(kit.me, async (root) => {
+			const own = await configure(network, root);
+			await own.change(make("two"), root);
+			assert.match((await kit.locationOf(network)).folder, /^\\\\localhost/);
+			mkdirSync(repo.at("app-two/links"));
+			symlinkSync(repo.at("outside"), repo.at("app-two/links/out"), "junction");
+			assert.equal(await refusal(own.remove(root)), "linkOut");
+			kept();
+		});
+	});
 
 if (process.platform === "win32")
 	story("leaves the session in the repository folder when Windows keeps part of a worktree", async (kit) => {
