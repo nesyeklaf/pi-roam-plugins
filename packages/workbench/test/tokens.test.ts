@@ -87,6 +87,10 @@ it("keeps text at 4.5:1 and controls at 3:1", () => {
 			);
 	}
 	check("a checked box's mark", color("icon-on-selected-fill"), color("background-fill-selected"), 3);
+	const own = (token: string) => tokens.get(`--workbench-${token}`) ?? assert.fail(`no ${token}`);
+	check("the open row's secondary text", color("text-secondary"), own("row"), 4.5);
+	check("an agent's prose", own("prose"), pane, 4.5);
+	check("an agent's prose on a card", own("prose"), grounds.card, 4.5);
 	check("a waiting count", tokens.get("--workbench-on-asks") ?? "", tokens.get("--workbench-asks") ?? "", 4.5);
 	check("the working ring", tokens.get("--workbench-working") ?? "", pane, 3);
 });
