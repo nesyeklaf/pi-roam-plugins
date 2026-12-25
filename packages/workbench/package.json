@@ -1,0 +1,48 @@
+{
+	"name": "@nesyeklaf/pi-roam-workbench",
+	"version": "0.1.0",
+	"description": "A calm graphite look for all of Pi Roam: rounded panes, IBM Plex type and colour kept for state.",
+	"license": "MIT",
+	"type": "module",
+	"keywords": [
+		"pi-roam",
+		"pi-roam-plugin",
+		"workbench"
+	],
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/nesyeklaf/pi-roam-plugins.git",
+		"directory": "packages/workbench"
+	},
+	"homepage": "https://github.com/nesyeklaf/pi-roam-plugins/tree/main/packages/workbench#readme",
+	"bugs": {
+		"url": "https://github.com/nesyeklaf/pi-roam-plugins/issues"
+	},
+	"publishConfig": {
+		"access": "public"
+	},
+	"files": [
+		"plugin.json",
+		"*.ts",
+		"*.tsx",
+		"*.css",
+		"fonts",
+		"assets/demo.gif",
+		"CHANGELOG.md",
+		"LICENSE",
+		"README.md"
+	],
+	"engines": {
+		"node": ">=26.15.1"
+	},
+	"peerDependencies": {
+		"@earendil-works/pi-roam": "^1.11.0"
+	},
+	"scripts": {
+		"check": "biome ci . && tsc -p . && pi-roam plugin check .",
+		"test": "node --import @earendil-works/pi-roam/v1/testing/register --test --test-timeout=90000 \"test/*.test.ts\""
+	},
+	"devDependencies": {
+		"@earendil-works/pi-roam": "1.11.0"
+	}
+}

@@ -1,6 +1,6 @@
 # Pi Roam plugins
 
-Start a private conversation from an earlier message, revise a prompt, link to another session, keep long sessions within the context window, or choose how your agents work. Each plugin works independently in [Pi Roam](https://docs.earendil.com/pi/latest/roam), not in the Pi CLI.
+Start a private conversation from an earlier message, revise a prompt, link to another session, keep long sessions within the context window, choose how your agents work, or give Pi Roam a calmer look. Each plugin works independently in [Pi Roam](https://docs.earendil.com/pi/latest/roam), not in the Pi CLI.
 
 ## Install
 
@@ -72,6 +72,18 @@ pi-roam plugin install npm:@nesyeklaf/pi-roam-branches
 
 <a href="https://github.com/nesyeklaf/pi-roam-plugins/tree/main/packages/branches"><img width="420" alt="Choosing a new worktree on the start screen and sending the first message" src="https://raw.githubusercontent.com/nesyeklaf/pi-roam-plugins/main/packages/branches/assets/demo.gif"></a>
 
+### [Workbench](https://github.com/nesyeklaf/pi-roam-plugins/tree/main/packages/workbench)
+
+Give all of Pi Roam a calm graphite look, dark and light, for **everyone on your Pi**. Only the appearance changes. A palette from the Themes plugin keeps its own colours.
+
+Not yet on npm. Use a [local checkout](#local-checkout) for now. After the first release:
+
+```sh
+pi-roam plugin install npm:@nesyeklaf/pi-roam-workbench
+```
+
+[![A session beside its changes in the Workbench look, first dark, then light](https://raw.githubusercontent.com/nesyeklaf/pi-roam-plugins/main/packages/workbench/assets/demo.gif)](https://github.com/nesyeklaf/pi-roam-plugins/tree/main/packages/workbench)
+
 ### Local checkout
 
 If you installed a plugin before its folder moved to `packages/`, [follow the migration guide](https://github.com/nesyeklaf/pi-roam-plugins/blob/main/docs/migration.md) before updating. For a new checkout, clone the repository once:
@@ -90,6 +102,7 @@ pi-roam plugin install ./packages/session-link
 pi-roam plugin install ./packages/context
 pi-roam plugin install ./packages/model-picker
 pi-roam plugin install ./packages/branches
+pi-roam plugin install ./packages/workbench
 ```
 
 ## Updates
@@ -100,7 +113,7 @@ pi-roam plugin install ./packages/branches
 
 ## Compatibility
 
-We tested the plugins with Pi Roam 1.11.0 on Windows and Linux, Model Picker so far only on Windows. They also support later 1.x versions (`^1.11.0`).
+We tested the plugins with Pi Roam 1.11.0 on Windows and Linux, Model Picker and Workbench so far only on Windows. They also support later 1.x versions (`^1.11.0`).
 
 ## Development
 
@@ -116,7 +129,7 @@ npm run test:integration
 npm run verify:packages
 ```
 
-The integration test runs Fork from here, Edit Message, Copy session link and Model Picker together. The package check installs each plugin on its own, first from the checkout and then from the archive that npm would publish.
+The integration test runs Fork from here, Edit Message, Copy session link, Model Picker and Workbench together. The package check installs each plugin on its own, first from the checkout and then from the archive that npm would publish.
 
 [Contributing](https://github.com/nesyeklaf/pi-roam-plugins/blob/main/CONTRIBUTING.md) · [Security](https://github.com/nesyeklaf/pi-roam-plugins/blob/main/SECURITY.md) · [Release process](https://github.com/nesyeklaf/pi-roam-plugins/blob/main/docs/releasing.md) · [Changelog](https://github.com/nesyeklaf/pi-roam-plugins/blob/main/CHANGELOG.md)
 
@@ -127,6 +140,6 @@ I maintain two hard forks of David Gasquez’s plugins so I can develop new feat
 - **Fork from here** is based on [Duplicate Session](https://github.com/davidgasquez/dotfiles/tree/a8b052b9e5728ee83f5f143e302048e433b98649/modules/agents/pi-roam/plugins/duplicate-session).
 - **Edit Message** is based on [the original Edit Message](https://github.com/davidgasquez/dotfiles/tree/0374c64bf7b6ba85344e46a53b08052a5b47ae10/modules/agents/pi-roam/plugins/edit-message).
 
-**Copy session link** and **Model Picker** are original plugins by nesyeklaf. **Pi Context** ports nesyeklaf's [CLI extension](https://github.com/nesyeklaf/pi-context/tree/98942ed).
+**Copy session link**, **Model Picker** and **Workbench** are original plugins by nesyeklaf. Workbench includes the [IBM Plex](https://github.com/IBM/plex) fonts under the [SIL Open Font License](https://github.com/nesyeklaf/pi-roam-plugins/blob/main/packages/workbench/fonts/OFL-sans.txt). **Pi Context** ports nesyeklaf's [CLI extension](https://github.com/nesyeklaf/pi-context/tree/98942ed).
 
 [MIT license](https://github.com/nesyeklaf/pi-roam-plugins/blob/main/LICENSE).

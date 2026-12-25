@@ -29,6 +29,7 @@ it("edits a prompt, forks its revision and copies the original session link", { 
 				`${packages}/session-link`,
 				`${packages}/model-picker`,
 				`${packages}/branches`,
+				`${packages}/workbench`,
 				TEST_MODEL_PROVIDER,
 			],
 			as: owner,
@@ -111,6 +112,8 @@ it("edits a prompt, forks its revision and copies the original session link", { 
 		await browser.wait("window.copied");
 		assert.equal(await browser.evaluate("window.copied"), `${page.origin}/at/w/${original}?app=pi.coding.app`);
 		assert.equal(await browser.evaluate(`${active}.dataset.codingRow`), fork);
+		// The row's menu gives the focus back as it closes, which would close a picker opened before that.
+		await browser.wait("!document.querySelector('[data-coding-menu]')");
 		await browser.click("[data-main-foot] [data-providers-model-trigger]");
 		await browser.wait("document.querySelector('[data-model-picker] [data-model=faux-1]')");
 		assert.deepEqual(browser.errors, []);
