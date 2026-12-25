@@ -264,7 +264,7 @@ Workbench writes no text of its own, and Pi Roam and each plugin keep their word
 
 ## Components
 
-- **Tabs:** the open tab has its pane's colour, so the two read as one surface. Other tabs have no fill.
+- **Tabs:** the open tab has its pane's colour, so the two read as one surface. Other tabs have no fill. The open tab is semibold. Its title is secondary grey while another pane has the focus, so a person sees where they type.
 - **List rows:** a state mark, the name, a short task in secondary grey, and the age at the end.
 - **Buttons:** one primary button per card at most. The others are secondary, or text alone in a toolbar. Every button has a visible focus ring: 2px, #ECEDEF, 2px away.
 - **Messages:** a person's own message is a card at the end side. An agent's prose stands on the pane without a card.
