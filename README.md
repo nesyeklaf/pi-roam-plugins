@@ -1,6 +1,6 @@
 # Pi Roam plugins
 
-Start a private conversation from an earlier message, revise a prompt, link to another session, keep long sessions within the context window, choose how your agents work, or give Pi Roam a calmer look. Each plugin works independently in [Pi Roam](https://docs.earendil.com/pi/latest/roam), not in the Pi CLI.
+Start a private conversation from an earlier message, revise a prompt, link to another session, choose how your agents work, or give Pi Roam a calmer look. Each plugin works independently in [Pi Roam](https://docs.earendil.com/pi/latest/roam), not in the Pi CLI.
 
 ## Install
 
@@ -35,18 +35,6 @@ pi-roam plugin install npm:@nesyeklaf/pi-roam-session-link
 ```
 
 <a href="https://github.com/nesyeklaf/pi-roam-plugins/tree/main/packages/session-link"><img width="320" alt="Copying a link from the sidebar without opening the session" src="https://raw.githubusercontent.com/nesyeklaf/pi-roam-plugins/main/packages/session-link/assets/demo.gif"></a>
-
-### [Pi Context](https://github.com/nesyeklaf/pi-roam-plugins/tree/main/packages/context)
-
-Keep long sessions within the model's context window. Old tool output and finished work get shorter in each request, while the saved conversation stays unchanged. Its historian makes **additional model calls** that use your provider quota.
-
-Not yet on npm. Use a [local checkout](#local-checkout) for now. After the first release:
-
-```sh
-pi-roam plugin install npm:@nesyeklaf/pi-roam-context
-```
-
-<a href="https://github.com/nesyeklaf/pi-roam-plugins/tree/main/packages/context"><img width="320" alt="The Pi Context side pane with a standing rule, historian usage and cuts" src="https://raw.githubusercontent.com/nesyeklaf/pi-roam-plugins/main/packages/context/assets/screenshot.png"></a>
 
 ### [Model Picker](https://github.com/nesyeklaf/pi-roam-plugins/tree/main/packages/model-picker)
 
@@ -87,7 +75,6 @@ Run only the commands you need. Keep the checkout where it is. Pi Roam loads the
 pi-roam plugin install ./packages/fork
 pi-roam plugin install ./packages/edit-message
 pi-roam plugin install ./packages/session-link
-pi-roam plugin install ./packages/context
 pi-roam plugin install ./packages/model-picker
 pi-roam plugin install ./packages/workbench
 ```
@@ -127,6 +114,6 @@ I maintain two hard forks of David Gasquez’s plugins so I can develop new feat
 - **Fork from here** is based on [Duplicate Session](https://github.com/davidgasquez/dotfiles/tree/a8b052b9e5728ee83f5f143e302048e433b98649/modules/agents/pi-roam/plugins/duplicate-session).
 - **Edit Message** is based on [the original Edit Message](https://github.com/davidgasquez/dotfiles/tree/0374c64bf7b6ba85344e46a53b08052a5b47ae10/modules/agents/pi-roam/plugins/edit-message).
 
-**Copy session link**, **Model Picker** and **Workbench** are original plugins by nesyeklaf. Workbench includes the [IBM Plex](https://github.com/IBM/plex) fonts under the [SIL Open Font License](https://github.com/nesyeklaf/pi-roam-plugins/blob/main/packages/workbench/fonts/OFL-sans.txt). **Pi Context** ports nesyeklaf's [CLI extension](https://github.com/nesyeklaf/pi-context/tree/98942ed).
+**Copy session link**, **Model Picker** and **Workbench** are original plugins by nesyeklaf. Workbench includes the [IBM Plex](https://github.com/IBM/plex) fonts under the [SIL Open Font License](https://github.com/nesyeklaf/pi-roam-plugins/blob/main/packages/workbench/fonts/OFL-sans.txt).
 
 [MIT license](https://github.com/nesyeklaf/pi-roam-plugins/blob/main/LICENSE).
