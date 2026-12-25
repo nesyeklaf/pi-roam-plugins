@@ -1,0 +1,8 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "roamkit.workbench",
+	"version": "0.1.0",
+	"title": "Workbench",
+	"description": "A calm graphite look for all of Pi Roam: rounded panes, IBM Plex type and colour kept for state.",
+	"requires": []
+}

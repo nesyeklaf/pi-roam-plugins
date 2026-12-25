@@ -1,0 +1,206 @@
+/* What the colour tokens can't say: type, radii, motion, and panes apart by gaps instead of lines. Selectors are the
+ * page's `data-*` attributes and roles, never a generated class name. A doubled attribute outranks a component's own
+ * rule in whatever order the page links its stylesheets. */
+
+:root:root:root {
+	--primitive-font-family-sans-serif: "IBM Plex Sans", "Helvetica Neue", "Arial", sans-serif;
+	--primitive-font-family-mono: "IBM Plex Mono", ui-monospace, "Menlo", "Consolas", monospace;
+	--semantic-font-family-ui: var(--primitive-font-family-sans-serif);
+	--semantic-font-family-prose: var(--primitive-font-family-sans-serif);
+
+	--semantic-dimension-radius-small: 0.5rem;
+	--semantic-dimension-radius-medium: 0.5rem;
+	--semantic-dimension-radius-large: 0.75rem;
+
+	--semantic-typography-ui-secondary-font-size: 0.8125rem;
+	--semantic-typography-ui-tertiary-font-size: 0.75rem;
+	--semantic-typography-prose-primary-font-size: 0.9375rem;
+	--semantic-typography-prose-secondary-font-size: 0.8125rem;
+	--semantic-typography-code-primary-font-size: 0.8125rem;
+	--semantic-typography-code-secondary-font-size: 0.78125rem;
+	--semantic-typography-ui-label-font-weight: 600;
+	--semantic-typography-heading-app-1-font-weight: 600;
+	--semantic-typography-heading-app-2-font-weight: 600;
+	--semantic-typography-heading-app-3-font-weight: 600;
+	--semantic-typography-heading-app-4-font-weight: 600;
+	--semantic-typography-heading-app-5-font-weight: 600;
+	--semantic-typography-heading-app-6-font-weight: 600;
+	--semantic-typography-heading-app-4-font-size: 1.25rem;
+	--semantic-typography-heading-app-5-font-size: 1.125rem;
+	--semantic-typography-heading-app-6-font-size: 0.9375rem;
+}
+
+/* A palette of the Themes plugin has no colour for panes of their own: they take its canvas, and the gaps its surface. */
+:root:root:root[data-pi-theme] {
+	--workbench-pane: var(--semantic-color-background-canvas);
+	--workbench-gap: var(--semantic-color-background-surface);
+	--workbench-popup: var(--semantic-color-background-canvas);
+	--workbench-popup-fill: var(--semantic-color-background-fill-secondary);
+	--workbench-working: var(--semantic-color-icon-information);
+	--workbench-asks: var(--semantic-color-background-fill-primary-information);
+	--workbench-on-asks: var(--semantic-color-text-on-primary-fill);
+}
+
+/* Interface text is 13px where a mouse works the page. Touch keeps 16px: iOS zooms into a field with smaller text. */
+@media (pointer: fine) {
+	:root:root:root {
+		--semantic-typography-ui-primary-font-size: 0.8125rem;
+		--semantic-typography-ui-label-font-size: 0.8125rem;
+	}
+
+	[data-composer-field] {
+		--semantic-typography-ui-primary-font-size: 0.9375rem;
+	}
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	:root:root:root {
+		--semantic-transition-fade-duration: 120ms;
+		--semantic-transition-fade-content-duration: 180ms;
+		--semantic-transition-feedback-duration: 120ms;
+		--semantic-transition-movement-disclosure-duration: 180ms;
+		--semantic-transition-movement-drawer-duration: 200ms;
+		--semantic-transition-movement-indicator-duration: 180ms;
+		--semantic-transition-movement-navigation-duration: 200ms;
+		--semantic-transition-movement-navigation-menu-duration: 200ms;
+		--semantic-transition-movement-popup-duration: 120ms;
+		--semantic-transition-movement-press-duration: 120ms;
+		--semantic-transition-movement-release-duration: 180ms;
+	}
+}
+
+/* Panes: rounded cards on the window. */
+[data-pane-layout][data-pane-layout] {
+	background: var(--workbench-gap);
+}
+
+[data-pane-layout] [data-pane-body][data-pane-body] {
+	--semantic-color-background-canvas: var(--workbench-pane);
+	background: var(--workbench-pane);
+	border-radius: var(--semantic-dimension-radius-large);
+}
+
+[data-pane-layout] [role="separator"][role="separator"]:not(:hover, :focus-visible, [data-pane-body] *) {
+	background: transparent;
+}
+
+[data-pane-tabs][data-pane-tabs] {
+	--tab-edge: transparent;
+	background: var(--workbench-gap);
+}
+
+/* The phone's panes: a strip of tabs above one pane that reaches the screen's edges. */
+[data-coding-strip][data-coding-strip] {
+	--edge: transparent;
+	background: var(--workbench-gap);
+}
+
+[data-coding-strip-body][data-coding-strip-body] {
+	--semantic-color-background-canvas: var(--workbench-pane);
+	background: var(--workbench-pane);
+	border-radius: var(--semantic-dimension-radius-large) var(--semantic-dimension-radius-large) 0 0;
+}
+
+/* Tabs: a pill for the open one, drawn by the pseudo-element that drew the tab's lines. */
+[data-pane-tabs] [data-pane-tab][data-pane-tab],
+[data-coding-strip] [data-coding-chip][data-coding-chip] {
+	background: transparent;
+	isolation: isolate;
+}
+
+[data-pane-tabs] [data-pane-tab][data-pane-tab]::before,
+[data-coding-strip] [data-coding-chip][data-coding-chip]::before {
+	border: 0;
+	border-radius: var(--semantic-dimension-radius-small);
+	inset: 0.25rem 0.125rem;
+	z-index: -1;
+}
+
+[data-pane-tabs] [data-pane-tab][data-pane-tab][data-active]::before,
+[data-coding-strip] [data-coding-chip][data-coding-chip][data-active]::before {
+	background: var(--semantic-color-background-fill-secondary-active);
+}
+
+/* Secondary text is too faint on the selected row's fill and on a message's, so there it takes the stronger grey. */
+[data-coding-sidebar] li:has([aria-current="page"]),
+[data-coding-drawer] li:has([aria-current="page"]),
+[data-transcript-user] {
+	--semantic-color-text-secondary: var(--semantic-color-text-on-secondary-fill);
+}
+
+/* The sidebar stands on the window without a line; its edge shows while it is dragged or focused. */
+[data-coding-sidebar][data-coding-sidebar] {
+	border-inline-end-color: transparent;
+}
+
+[data-coding-splitter][data-coding-splitter]:not(:hover, :focus-visible) {
+	background: transparent;
+}
+
+/* Colour stands for state, so quiet buttons are grey. An accent tint or a palette colours them as it does without us. */
+:root:not([data-pi-tint], [data-pi-theme])
+	:is([data-hierarchy="secondary"], [data-hierarchy="tertiary"])[data-semantic="neutral"] {
+	--semantic-color-background-fill-ghost-active: var(--semantic-color-background-fill-ghost-neutral-active);
+	--semantic-color-background-fill-ghost-hover: var(--semantic-color-background-fill-ghost-neutral-hover);
+	--semantic-color-border-information: var(--semantic-color-border-primary);
+	--semantic-color-text-information: var(--semantic-color-text-primary);
+}
+
+/* A working agent: a turning ring in the working colour, in place of the picture of Pi's mark. */
+span[data-working][data-working][aria-hidden] {
+	animation: workbench-turn 1.1s linear infinite;
+	background: none;
+	border: 2px solid var(--workbench-working);
+	border-block-start-color: transparent;
+	border-radius: 50%;
+	box-sizing: border-box;
+}
+
+@keyframes workbench-turn {
+	to {
+		rotate: 1turn;
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	span[data-working][data-working][aria-hidden] {
+		animation: none;
+	}
+}
+
+/* Requests that wait for a person. */
+[data-coding-inbox-badge][data-coding-inbox-badge],
+[data-coding-inbox-count][data-coding-inbox-count] {
+	background: var(--workbench-asks);
+	color: var(--workbench-on-asks);
+}
+
+/* An open menu's button keeps the hover fill: secondary and state colours stay readable on it. */
+[data-popup-open] {
+	--semantic-color-background-fill-ghost-neutral-active: var(--semantic-color-background-fill-ghost-neutral-hover);
+}
+
+/* Dialogs and popovers stand a step above the window, and the fields and cards in them another. The phone's sidebar is a
+ * dialog too, but the window's own part. */
+[role="dialog"]:not([data-coding-drawer]),
+[role="alertdialog"] {
+	--semantic-color-background-canvas: var(--workbench-popup);
+	--semantic-color-background-fill-secondary: var(--workbench-popup-fill);
+}
+
+@media (width >= 48rem) {
+	[data-pane-layout] [data-pane-body][data-pane-body] {
+		margin: 0 0.25rem 0.5rem;
+	}
+}
+
+@media (forced-colors: active) {
+	[data-pane-layout] [data-pane-body][data-pane-body] {
+		border: 1px solid CanvasText;
+	}
+
+	[data-pane-tabs] [data-pane-tab][data-pane-tab][data-active]::before,
+	[data-coding-strip] [data-coding-chip][data-coding-chip][data-active]::before {
+		border: 1px solid Highlight;
+	}
+}

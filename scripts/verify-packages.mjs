@@ -44,6 +44,7 @@ try {
 			"CHANGELOG.md",
 			"LICENSE",
 			...readdirSync(dir).filter((f) => /\.(tsx?|css)$/.test(f)),
+			...(pkg.files.includes("fonts") ? readdirSync(`${dir}/fonts`).map((f) => `fonts/${f}`) : []),
 			...(pkg.files.includes("src") ? readdirSync(`${dir}/src`).map((f) => `src/${f}`) : []),
 		];
 		for (const asset of ["assets/demo.gif", "assets/screenshot.png"]) {
